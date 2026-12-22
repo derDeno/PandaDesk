@@ -4,6 +4,13 @@
 #include <stdint.h>
 #include <string.h>
 
+#ifdef PANDADESK_USE_CORE_DNS
+#include "pandacore/captive_dns.hpp"
+
+namespace pandadesk::captive_dns {
+using pandacore::captive_dns::reply;
+}
+#else
 namespace pandadesk::captive_dns {
 // Reply in place to a single DNS question; unsupported record types get no answers.
 inline size_t reply(uint8_t *packet, size_t length, size_t capacity, const uint8_t address[4]) {
@@ -37,3 +44,4 @@ inline size_t reply(uint8_t *packet, size_t length, size_t capacity, const uint8
   return cursor;
 }
 }  // namespace pandadesk::captive_dns
+#endif

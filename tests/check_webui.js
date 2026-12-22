@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const html = fs.readFileSync(path.join(__dirname, '../data/index.html'), 'utf8');
+const html = fs.readFileSync(path.join(__dirname, '../web/index.html'), 'utf8');
 const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 const elements = new Map([...html.matchAll(/id="([^"]+)"/g)].map(([, id]) => [
   `#${id}`, {textContent: '', hidden: true, value: '', disabled: false, checked: false, files: [],
@@ -87,7 +87,7 @@ const context = vm.createContext({
 vm.runInContext(script.slice(0, script.lastIndexOf("    bindMovementControls();")), context);
 const run = code => vm.runInContext(code, context);
 const state = {
-  firmware_version: '0.1.0', filesystem_version: '0.1.0', uptime: 3661,
+  firmware_version: '0.1.0', uptime: 3661,
   network: {mode: 'station', connected: true, mdns_available: true, ssid: '<Wi-Fi & "test">',
     hostname: 'pandadesk-38b4', rssi: -48, mac: '90:64:9B:BB:38:B4', ip: '192.168.1.42'}
 };
@@ -681,10 +681,10 @@ assert(!html.includes('id="command-message"'), 'Command feedback uses the shared
   await run('refresh()');
   assert.equal(element('#preset-save-submit').disabled, true, 'Unsupported profile disables both operations');
   const deviceSelectors = ['#network-mode', '#network-ssid', '#network-rssi', '#network-hostname',
-    '#network-ip', '#network-mac', '#status-firmware-version', '#status-filesystem-version', '#device-uptime'];
+    '#network-ip', '#network-mac', '#status-firmware-version', '#device-uptime'];
   const snapshot = () => deviceSelectors.map(selector => element(selector).textContent);
   const initialSnapshot = snapshot();
-  liveState = {...liveState, uptime: 9999, firmware_version: 'new', filesystem_version: 'new',
+  liveState = {...liveState, uptime: 9999, firmware_version: 'new',
     network: {mode: 'ap', connected: false}, height: {value: 80, unit: 'cm'}, moving: true};
   await run('refresh()');
   assert.deepEqual(snapshot(), initialSnapshot, 'Polling must preserve the device snapshot');
@@ -820,17 +820,16 @@ assert(!html.includes('id="command-message"'), 'Command feedback uses the shared
   assert.equal(element('#settings-toast').className, 'alert alert-error');
   assert.equal(element('#device-save').disabled, false);
   assert.equal(timers.size, 0, 'Errors should remain visible');
-  for (const kind of ['firmware', 'filesystem']) {
-    const file = {name: `${kind}.bin`};
-    element(`#${kind}-file`).files = [file];
-    const updating = run(`uploadImage({preventDefault() {}}, '${kind}')`);
-    assert.equal(lastUpload.url, `/api/v1/update/${kind}`);
+  {
+    const file = {name: `firmware.bin`};
+    element(`#firmware-file`).files = [file];
+    const updating = run(`uploadFirmware({preventDefault() {}})`);
+    assert.equal(lastUpload.url, `/api/v1/update/firmware`);
     assert.equal(lastUpload.file, file);
     assert.equal(element('#update-dialog').open, true);
     assert.equal(element('#firmware-upload').disabled, true);
-    assert.equal(element('#filesystem-upload').disabled, true);
     const count = uploadCount;
-    await run(`uploadImage({preventDefault() {}}, '${kind}')`);
+    await run(`uploadFirmware({preventDefault() {}})`);
     assert.equal(uploadCount, count, 'A second update must not start during installation');
     lastUpload.upload.onprogress({lengthComputable: true, loaded: 25, total: 100});
     assert.equal(element('#upload-progress').value, 25);
@@ -860,7 +859,7 @@ assert(!html.includes('id="command-message"'), 'Command feedback uses the shared
     assert.equal(timers.size, 0, 'The countdown must stop at zero');
     run('updateBusy = false'); // A page reload creates a fresh script context.
   }
-  assert.equal(reloadCount, 2);
+  assert.equal(reloadCount, 1);
   for (const failure of ['invalid', 'network', 'timeout', 'unconfirmed']) {
     const updating = run('uploadFirmware({preventDefault() {}})');
     if (failure === 'network') lastUpload.onerror();
@@ -874,7 +873,6 @@ assert(!html.includes('id="command-message"'), 'Command feedback uses the shared
     assert.equal(element('#update-close').hidden, false);
     assert.equal(element('#update-message').className, 'error');
     assert.equal(element('#firmware-upload').disabled, false);
-    assert.equal(element('#filesystem-upload').disabled, false);
     assert.equal(timers.size, 0, 'Failed or unconfirmed installation must not reload');
   }
   assert(html.indexOf('id="restart-device"') > html.indexOf('id="reset-message"'));
@@ -914,7 +912,7 @@ assert(!html.includes('id="command-message"'), 'Command feedback uses the shared
   for (let seconds = 5; seconds >= 0; seconds--) {
     assert.match(element('#restart-message').textContent,
       new RegExp(`reload in ${seconds} ${seconds === 1 ? 'second' : 'seconds'}\\.$`));
-    assert.equal(reloadCount, seconds === 0 ? 3 : 2);
+    assert.equal(reloadCount, seconds === 0 ? 2 : 1);
     if (seconds > 0) {
       const {callback, delay} = timers.get(timerId);
       assert.equal(delay, 1000);
@@ -923,6 +921,6 @@ assert(!html.includes('id="command-message"'), 'Command feedback uses the shared
     }
   }
   assert.equal(timers.size, 0, 'The restart countdown must stop at zero');
-  assert.equal(reloadCount, 3);
+  assert.equal(reloadCount, 2);
   console.log('Web UI checks passed: tap/hold movement, pointer/keyboard/cancellation/command ordering, Info cards/diagnostics/snapshots, compact Home, logs/navigation/polling/pause/restarts/downloads, live desk/MQTT status, controls, save alerts, update progress, guarded uploads, restart dialog, failure recovery and five-second countdowns.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

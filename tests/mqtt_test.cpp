@@ -8,6 +8,7 @@
 using esp_err_t = int;
 constexpr int ESP_OK = 0, ESP_FAIL = -1, ESP_ERR_NVS_NOT_FOUND = 1;
 constexpr int ESP_ERR_INVALID_STATE = 2, ESP_ERR_NOT_ALLOWED = 3;
+constexpr int ESP_ERR_INVALID_ARG = 4, ESP_ERR_NO_MEM = 5;
 #define ESP_LOGW(...) ((void)0)
 #define ESP_LOGE(...) ((void)0)
 #define ESP_LOGI(...) ((void)0)
@@ -20,7 +21,9 @@ constexpr int ESP_MAC_WIFI_STA = 0, MQTT_TRANSPORT_OVER_TCP = 0;
 constexpr int MQTT_EVENT_ANY = -1, MQTT_EVENT_CONNECTED = 1, MQTT_EVENT_DISCONNECTED = 2;
 constexpr int MQTT_EVENT_DATA = 3, MQTT_EVENT_ERROR = 4;
 using nvs_handle_t = int;
+using nvs_open_mode_t = int;
 using esp_event_base_t = const char *;
+using esp_event_handler_t = void (*)(void *, esp_event_base_t, int32_t, void *);
 using esp_mqtt_client_handle_t = void *;
 struct esp_mqtt_event_t {
   const char *topic = nullptr;
@@ -32,9 +35,13 @@ struct esp_mqtt_event_t {
 };
 using esp_mqtt_event_handle_t = esp_mqtt_event_t *;
 struct esp_mqtt_client_config_t {
-  struct { struct { const char *hostname; uint16_t port; int transport; } address; } broker;
-  struct { const char *username; struct { const char *password; } authentication; } credentials;
+  struct {
+    struct { const char *hostname; uint16_t port; int transport; const char *uri; } address;
+    struct { const char *certificate; } verification;
+  } broker;
+  struct { const char *username; struct { const char *password; } authentication; const char *client_id; } credentials;
   struct { int keepalive; struct { const char *topic; const char *msg; int qos; int retain; } last_will; } session;
+  struct { size_t limit; } outbox;
 };
 
 struct Publications {
@@ -96,18 +103,65 @@ static int nvs_set_u16(nvs_handle_t, const char *key, uint16_t value) {
 }
 static int nvs_commit(nvs_handle_t) { return ESP_OK; }
 static void nvs_close(nvs_handle_t) {}
-static int esp_mqtt_client_publish(void *, const char *topic, const char *payload, int, int, int retain) {
+
+#ifdef CONFIG_PANDACORE_STORAGE
+constexpr int ESP_ERR_INVALID_SIZE = 6, ESP_ERR_INVALID_RESPONSE = 7;
+static int nvs_get_blob(nvs_handle_t, const char *, void *, size_t *) { assert(false); return ESP_FAIL; }
+static int nvs_set_blob(nvs_handle_t, const char *, const void *, size_t) { assert(false); return ESP_FAIL; }
+#include "../managed_components/derdeno__pandacore/src/storage.cpp"
+#endif
+static int esp_mqtt_client_publish(void *, const char *topic, const char *payload, int length, int qos, int retain) {
   assert(retain == 1);  // Discovery, state and availability are retained; commands are never published here.
-  published[topic] = payload;
+  assert(qos == 0);
+  published[topic] = length ? std::string(payload, length) : std::string(payload);
+  std::printf("publish\t%d\t%d\t%s\t%s\n", qos, retain, topic, published.at(topic).c_str());
   return 1;
 }
-static int esp_mqtt_client_subscribe(void *, const char *topic, int) { subscribed.emplace_back(topic); return 1; }
-static void *esp_mqtt_client_init(const esp_mqtt_client_config_t *) { return reinterpret_cast<void *>(1); }
-static int esp_mqtt_client_register_event(void *, int, void (*)(void *, esp_event_base_t, int32_t, void *), void *) { return ESP_OK; }
-static int esp_mqtt_client_start(void *) { return ESP_OK; }
+static int esp_mqtt_client_subscribe(void *, const char *topic, int qos) {
+  assert(qos == 0);
+  subscribed.emplace_back(topic);
+  std::printf("subscribe\t%d\t%s\n", qos, topic);
+  return 1;
+}
+static bool fail_register = false, fail_start = false;
+static unsigned destroyed = 0;
+static esp_event_handler_t callback;
+static void *callback_context;
+static void *esp_mqtt_client_init(const esp_mqtt_client_config_t *config) {
+  assert(!std::strcmp(config->broker.address.hostname, "broker.test"));
+  assert(config->broker.address.port == 1884 && config->broker.address.transport == MQTT_TRANSPORT_OVER_TCP);
+  assert(!config->broker.address.uri && !config->credentials.client_id);
+  assert(!std::strcmp(config->credentials.username, "desk"));
+  assert(!std::strcmp(config->credentials.authentication.password, "test-password"));
+  assert(config->session.keepalive == 60);
+  assert(!std::strcmp(config->session.last_will.topic, "pandadesk/abababababab/availability"));
+  assert(!std::strcmp(config->session.last_will.msg, "offline"));
+  assert(config->session.last_will.qos == 0 && config->session.last_will.retain);
+  return reinterpret_cast<void *>(1);
+}
+static int esp_mqtt_client_register_event(void *, int event_id, esp_event_handler_t handler, void *context) {
+  assert(event_id == MQTT_EVENT_ANY);
+  if (fail_register) return ESP_FAIL;
+  callback = handler;
+  callback_context = context;
+  return ESP_OK;
+}
+static int esp_mqtt_client_start(void *) { return fail_start ? ESP_FAIL : ESP_OK; }
 static int esp_mqtt_client_stop(void *) { return ESP_OK; }
-static int esp_mqtt_client_destroy(void *) { return ESP_OK; }
+static int esp_mqtt_client_destroy(void *) {
+  ++destroyed;
+  callback = nullptr;
+  return ESP_OK;
+}
 
+#ifdef CONFIG_PANDACORE_MQTT
+static int esp_mqtt_client_enqueue(void *client, const char *topic, const char *payload, int length,
+                                   int qos, int retain, bool) {
+  return esp_mqtt_client_publish(client, topic, payload, length, qos, retain);
+}
+#include "../managed_components/derdeno__pandacore/src/mqtt.cpp"
+#include "../managed_components/derdeno__pandacore/src/discovery.cpp"
+#endif
 #include "../src/mqtt.cpp"
 
 namespace pandadesk::wifi {
@@ -165,7 +219,7 @@ static void command(const std::string &name, const std::string &payload, bool re
   event.topic = topic.c_str(); event.topic_len = static_cast<int>(topic.size());
   event.data = payload.data(); event.data_len = static_cast<int>(payload.size());
   event.total_data_len = event.data_len + (fragment ? 1 : 0); event.retain = retain;
-  handle_command(&event);
+  callback(callback_context, nullptr, MQTT_EVENT_DATA, &event);
 }
 static cJSON *config(const char *component, const char *id) {
   const std::string topic = std::string("homeassistant/") + component + "/" + gDeviceId + "/" + id + "/config";
@@ -176,9 +230,36 @@ static const cJSON *field(const cJSON *json, const char *key) { return cJSON_Get
 
 int main() {
   set_device_id(); gEvents = xEventGroupCreate();
+  assert(std::strcmp(gDeviceId, "abababababab") == 0);
+  assert(std::strcmp(gStateTopic, "pandadesk/abababababab/state") == 0);
+  assert(std::strcmp(gAvailabilityTopic, "pandadesk/abababababab/availability") == 0);
+  assert(std::strcmp(gCommandTopic, "pandadesk/abababababab/cmd") == 0);
+  Settings settings{true, 1884, "broker.test", "desk", "test-password"};
+  fail_register = true;
+  assert(start_broker(settings) == nullptr && destroyed == 1);
+  fail_register = false;
+  fail_start = true;
+  assert(start_broker(settings) == nullptr && destroyed == 2);
+  fail_start = false;
+  assert(start_broker(settings) == client && callback);
   esp_mqtt_event_t connected;
-  mqtt_event_handler(nullptr, nullptr, MQTT_EVENT_CONNECTED, &connected);
+  callback(callback_context, nullptr, MQTT_EVENT_CONNECTED, &connected);
   assert(subscribed.size() == 2 && subscribed[0] == std::string(gCommandTopic) + "/+");
+  assert(subscribed[1] == "homeassistant/status");
+  assert(published.messages.size() == 27);
+  for (const auto& entry : published.messages) {
+    if (entry.topic.find("homeassistant/") != 0) continue;
+    const auto suffix = entry.topic.rfind('/');
+    const auto object = entry.topic.rfind('/', suffix - 1) + 1;
+    cJSON *item = cJSON_Parse(entry.payload.c_str());
+    const auto *id = field(item, "unique_id");
+    const auto *identifiers = field(field(item, "device"), "identifiers");
+    assert(cJSON_IsString(id) &&
+           std::string(id->valuestring) == "pandadesk_abababababab_" + entry.topic.substr(object, suffix - object));
+    const auto *device_id = cJSON_GetArrayItem(identifiers, 0);
+    assert(cJSON_IsString(device_id) && std::strcmp(device_id->valuestring, gDeviceId) == 0);
+    cJSON_Delete(item);
+  }
   for (const char *id : {"preset_1", "preset_4", "save_preset_1", "save_preset_4", "restart"}) {
     cJSON *json = config("button", id);
     assert(json && field(json, "command_topic") && !field(json, "state_topic"));
@@ -263,6 +344,12 @@ int main() {
   esp_mqtt_event_t birth;
   birth.topic = kHaStatusTopic; birth.topic_len = static_cast<int>(std::strlen(kHaStatusTopic));
   birth.data = "online"; birth.data_len = birth.total_data_len = 6; birth.retain = true;
-  handle_command(&birth); assert((pending_bits & kRefresh) != 0);
+  callback(callback_context, nullptr, MQTT_EVENT_DATA, &birth); assert((pending_bits & kRefresh) != 0);
+  callback(callback_context, nullptr, MQTT_EVENT_DISCONNECTED, &connected);
+  assert(!gConnected.load());
+  const auto topic_count = published.messages.size();
+  callback(callback_context, nullptr, MQTT_EVENT_CONNECTED, &connected);
+  assert(gConnected.load() && subscribed.size() == 4 && published.messages.size() == topic_count);
+  assert(subscribed[2] == subscribed[0] && subscribed[3] == subscribed[1]);
   std::puts("MQTT checks passed: discovery, presets, confirmed async lock, Stop, limits, duration, restart, malformed/retained messages and profile changes.");
 }

@@ -11,7 +11,7 @@
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
-#include "nvs.h"
+#include "pandadesk/settings.hpp"
 #include "pandadesk/jiecang_rj12.hpp"
 #include "pandadesk/pins.hpp"
 
@@ -22,6 +22,7 @@ constexpr uart_port_t kUart = UART_NUM_1;
 constexpr uart_port_t kHandsetUart = UART_NUM_0;
 constexpr uint32_t kBaudRate = 9600;
 constexpr uint32_t kResponseTimeoutMs = 500;
+constexpr uint32_t kPositionCheckMs = 1000;
 constexpr uint32_t kLockRefreshIntervalMs = 3000;
 constexpr uint32_t kLockResponseTimeoutMs = 1000;
 // UART work preempts TCP/IP (18), while Wi-Fi and system event tasks keep priority.
@@ -37,6 +38,7 @@ std::atomic<Profile> gProfile{Profile::none};
 std::atomic<bool> gTargetHeightSupported{false};
 std::atomic<bool> gHasHeight{false};
 std::atomic<uint16_t> gHeightTenthsCm{0};
+std::atomic<uint32_t> gHeightChanges{0};
 std::atomic<uint16_t> gPresetHeights[4]{};
 std::atomic<bool> gHasPresetReports{false};
 std::atomic<int8_t> gChildLock{-1};
@@ -53,6 +55,7 @@ struct TxItem {
   uint8_t size = 0;
   uint16_t duration_ms = 0;
   uint32_t generation = 0;
+  uint16_t target_height = 0;
   uint8_t preset = 0;
   bool save_preset = false;
   uint16_t minimum = 0;
@@ -98,15 +101,14 @@ esp_err_t change_child_lock(bool wanted) {
 Profile configured_profile(bool nvs_available, bool *target_height_supported) {
   if (!nvs_available || target_height_supported == nullptr) return Profile::none;
 
-  nvs_handle_t settings;
-  if (nvs_open("device", NVS_READONLY, &settings) != ESP_OK) return Profile::none;
+  SettingsNamespace settings("device", NVS_READONLY);
+  if (settings.status() != ESP_OK) return Profile::none;
   char profile[33]{};
   char model[33]{};
   size_t profile_size = sizeof(profile);
   size_t model_size = sizeof(model);
-  const esp_err_t profile_result = nvs_get_str(settings, "desk_profile", profile, &profile_size);
-  const esp_err_t model_result = nvs_get_str(settings, "desk_model", model, &model_size);
-  nvs_close(settings);
+  const esp_err_t profile_result = nvs_get_str(settings.handle(), "desk_profile", profile, &profile_size);
+  const esp_err_t model_result = nvs_get_str(settings.handle(), "desk_model", model, &model_size);
   if (profile_result != ESP_OK || model_result != ESP_OK) return Profile::none;
   if (std::strcmp(profile, "jiecang_rj12") == 0 && jiecang_rj12::normalize_model(model) != nullptr) {
     *target_height_supported = std::strcmp(model, jiecang_rj12::kNoTargetHeightModel) != 0;
@@ -132,7 +134,9 @@ void update_controller_state(const jiecang_rj12::Frame &frame) {
   if (jiecang_rj12::decode_height_raw(frame, &raw_height)) {
     const uint16_t height = jiecang_rj12::raw_height_to_tenths_cm(raw_height);
     if (height != 0) {
-      gHeightTenthsCm.store(height);
+      // The first sample establishes a baseline. Repeated wake reports aren't motion.
+      const uint16_t previous = gHeightTenthsCm.exchange(height);
+      if (previous != 0 && previous != height) gHeightChanges.fetch_add(1);
       gHasHeight.store(true);
       gSequence.fetch_add(1);
     }
@@ -406,33 +410,44 @@ esp_err_t send_stop_frame() {
 
 void tx_task(void *) {
   TxItem item{};
+  TxItem pending_position{};
+  uint32_t height_changes_at_send = 0;
   bool timed_move_active = false;
   uint8_t move_command = 0;
   TickType_t move_deadline = 0;
   while (true) {
     TickType_t wait = portMAX_DELAY;
-    if (timed_move_active) {
+    // A timed move and a position check are mutually exclusive. Keep servicing
+    // both queues until the deadline so STOP and the handset take precedence.
+    if (timed_move_active || pending_position.size != 0) {
       const int32_t remaining = static_cast<int32_t>(move_deadline - xTaskGetTickCount());
       wait = remaining > 0 ? static_cast<TickType_t>(remaining) : 0;
     }
     const QueueSetMemberHandle_t selected = xQueueSelectFromSet(gTxQueueSet, wait);
-    if (selected == nullptr) {
-      if (timed_move_active) {
-        const esp_err_t result = send_stop_frame();
-        timed_move_active = false;
-        gMotion.store(result == ESP_OK ? MotionState::stopped : MotionState::unknown);
-        gSequence.fetch_add(1);
-        if (result != ESP_OK) gReady.store(false);
-      }
+    if (selected == nullptr && timed_move_active) {
+      const esp_err_t result = send_stop_frame();
+      timed_move_active = false;
+      gMotion.store(result == ESP_OK ? MotionState::stopped : MotionState::unknown);
+      gSequence.fetch_add(1);
+      if (result != ESP_OK) gReady.store(false);
       continue;
     }
 
+    const bool retry = selected == nullptr;
     const bool handset_item = selected == gHandsetTxQueue;
-    QueueHandle_t source = handset_item ? gHandsetTxQueue : gApiTxQueue;
-    if (xQueueReceive(source, &item, 0) != pdTRUE) continue;
+    if (retry) {
+      item = pending_position;
+      pending_position = {};
+      if (item.size == 0 || !gReady.load() || gChildLockBusy.load() ||
+          gHeightChanges.load() != height_changes_at_send || gHeightTenthsCm.load() == item.target_height) continue;
+    } else {
+      QueueHandle_t source = handset_item ? gHandsetTxQueue : gApiTxQueue;
+      if (xQueueReceive(source, &item, 0) != pdTRUE) continue;
+    }
     if (!handset_item && item.generation != gCommandGeneration.load()) continue;
 
     if (handset_item) {
+      pending_position = {};
       const bool handset_stop = item.kind == TxKind::frame && item.size >= 6 &&
                                 item.bytes[2] == jiecang_rj12::kStopCommand;
       if (timed_move_active && !handset_stop) {
@@ -463,6 +478,9 @@ void tx_task(void *) {
 
     if (item.size == 0) continue;
     const uint8_t command = item.bytes[2];
+    // Background lock queries can be triggered by the wake-up height report.
+    const bool lock_query = command == jiecang_rj12::kChildLockCommand && item.bytes[4] == 0;
+    if (!lock_query) pending_position = {};
     const bool timed_move = command == jiecang_rj12::kRaiseCommand ||
                             command == jiecang_rj12::kLowerCommand;
     const bool position_move = command == jiecang_rj12::kGotoHeightCommand || (item.preset != 0 && !item.save_preset);
@@ -470,6 +488,8 @@ void tx_task(void *) {
       uint16_t height = 0;
       // A handset may have overwritten the slot while this command was queued.
       if (!preset_height_tenths_cm(item.preset, &height) || height < item.minimum || height > item.maximum) continue;
+      if (retry && height != item.target_height) continue;
+      item.target_height = height;
     }
     if (timed_move_active && ((timed_move && command != move_command) || position_move)) {
       if (send_stop_frame() != ESP_OK) gReady.store(false);
@@ -477,6 +497,7 @@ void tx_task(void *) {
     }
     if (gChildLock.load() == 1 && (timed_move || position_move || item.save_preset)) continue;
     if (item.save_preset) gPresetHeights[item.preset - 1].store(0);
+    if (position_move && !retry) height_changes_at_send = gHeightChanges.load();
     const esp_err_t result = transmit(item);
     if (result != ESP_OK) {
       ESP_LOGE(kTag, "API command TX failed: %s", esp_err_to_name(result));
@@ -486,6 +507,10 @@ void tx_task(void *) {
       continue;
     }
     if (command == jiecang_rj12::kChildLockCommand) continue;
+    if (retry) {
+      ESP_LOGI(kTag, "No height change after %lu ms, resent position command once",
+               static_cast<unsigned long>(kPositionCheckMs));
+    }
     if (item.save_preset) {
       // Display only the controller's subsequent report of the stored position.
       if (send_handset_frame(jiecang_rj12::make_read_settings_command()) != ESP_OK) gReady.store(false);
@@ -500,6 +525,10 @@ void tx_task(void *) {
       timed_move_active = false;
       gMotion.store(MotionState::stopped);
     } else {
+      if (position_move && !retry && gHeightTenthsCm.load() != item.target_height) {
+        pending_position = item;
+        move_deadline = xTaskGetTickCount() + pdMS_TO_TICKS(kPositionCheckMs);
+      }
       gMotion.store(MotionState::unknown);
     }
   }
@@ -601,6 +630,7 @@ void start_if_configured(bool nvs_available) {
   gProfile.store(Profile::none);
   gTargetHeightSupported.store(false);
   gHasHeight.store(false);
+  gHeightTenthsCm.store(0);
   for (auto &height : gPresetHeights) height.store(0);
   gHasPresetReports.store(false);
   gChildLock.store(-1);
@@ -697,6 +727,7 @@ esp_err_t queue_target_height(uint16_t height_tenths_cm) {
   if (gChildLock.load() == 1) return ESP_ERR_NOT_ALLOWED;
   const auto frame = jiecang_rj12::make_target_height_command_mm(height_tenths_cm);
   TxItem item{};
+  item.target_height = height_tenths_cm;
   item.generation = gCommandGeneration.load();
   item.size = static_cast<uint8_t>(frame.size);
   std::memcpy(item.bytes, frame.bytes, frame.size);

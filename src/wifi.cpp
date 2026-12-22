@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstring>
 #include <atomic>
+#include <mutex>
 #include <cerrno>
 
 #include "esp_event.h"
@@ -12,13 +13,18 @@
 #include "esp_netif.h"
 #include "esp_wifi.h"
 #include "mdns.h"
-#include "nvs.h"
+#include "pandadesk/settings.hpp"
 #include "pandadesk/api.hpp"
 #include "pandadesk/captive_dns.hpp"
 #include "lwip/sockets.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
 #include "freertos/task.h"
+#include "sdkconfig.h"
+
+#ifdef CONFIG_PANDACORE_WIFI_STATION
+#include "pandacore/wifi_station.hpp"
+#endif
 
 namespace pandadesk::wifi {
 namespace {
@@ -30,6 +36,9 @@ constexpr EventBits_t kDnsStopped = BIT3;
 constexpr TickType_t kConnectTimeout = pdMS_TO_TICKS(CONFIG_PANDA_WIFI_CONNECT_TIMEOUT_MS);
 constexpr TickType_t kSetupRetryDelay = pdMS_TO_TICKS(5000);
 EventGroupHandle_t wifi_events;
+// Scans, trial connections and automatic fallback retries share the station radio.
+using SetupLock = std::lock_guard<std::mutex>;
+std::mutex setup_radio;
 std::atomic<bool> mdns_started{false};
 std::atomic<bool> g_connected{false};
 bool g_nvs_available = false;
@@ -67,19 +76,32 @@ void event_handler(void *, esp_event_base_t base, int32_t id, void *data) {
 bool load_credentials(bool nvs_available, Credentials &credentials) {
   if (!nvs_available) return false;
 
-  nvs_handle_t settings;
-  if (nvs_open("wifi", NVS_READONLY, &settings) != ESP_OK) return false;
+  SettingsNamespace settings("wifi", NVS_READONLY);
+  if (settings.status() != ESP_OK) return false;
   size_t ssid_size = sizeof(credentials.ssid);
   size_t password_size = sizeof(credentials.password);
-  const esp_err_t ssid_result = nvs_get_str(settings, "ssid", credentials.ssid, &ssid_size);
-  const esp_err_t password_result = nvs_get_str(settings, "password", credentials.password, &password_size);
-  nvs_close(settings);
+  const esp_err_t ssid_result = nvs_get_str(settings.handle(), "ssid", credentials.ssid, &ssid_size);
+  const esp_err_t password_result = nvs_get_str(settings.handle(), "password", credentials.password, &password_size);
 
   const bool password_valid = password_result == ESP_OK || password_result == ESP_ERR_NVS_NOT_FOUND;
   return ssid_result == ESP_OK && password_valid && ssid_size > 1 &&
          ssid_size <= sizeof(credentials.ssid) && password_size <= sizeof(credentials.password);
 }
 
+// Station connection policy
+#ifdef CONFIG_PANDACORE_WIFI_STATION
+pandacore::wifi_station::Events station_events() {
+  return {wifi_events, g_connected, kGotIp, kDisconnected};
+}
+
+EventBits_t connect_once(TickType_t timeout) {
+  return pandacore::wifi_station::connect_once(station_events(), timeout);
+}
+
+bool connect_with_timeout() {
+  return pandacore::wifi_station::connect_with_timeout(station_events(), kConnectTimeout);
+}
+#else
 EventBits_t connect_once(TickType_t timeout) {
   xEventGroupClearBits(wifi_events, kGotIp | kDisconnected);
   if (g_connected.load()) return kGotIp;
@@ -104,6 +126,7 @@ bool connect_with_timeout() {
   }
   return false;
 }
+#endif
 
 void start_mdns() {
   if (mdns_started) return;
@@ -235,14 +258,20 @@ void start_access_point(esp_netif_t *ap_netif, wifi_mode_t mode, bool wifi_start
 }
 
 void recover_from_access_point() {
-  while (!(connect_once(kConnectTimeout) & kGotIp)) {
-    // Give portal clients time between scans, while still accepting a late DHCP reply.
+  while (true) {
+    {
+      SetupLock lock(setup_radio);
+      if (connect_once(kConnectTimeout) & kGotIp) {
+        xEventGroupSetBits(wifi_events, kStopDns);
+        xEventGroupWaitBits(wifi_events, kDnsStopped, pdTRUE, pdFALSE, portMAX_DELAY);
+        ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
+        ESP_LOGI(kTag, "Wi-Fi recovered; setup AP stopped");
+        return;
+      }
+    }
+    // Leave the radio available to portal clients between attempts.
     xEventGroupWaitBits(wifi_events, kGotIp, pdTRUE, pdFALSE, kSetupRetryDelay);
   }
-  xEventGroupSetBits(wifi_events, kStopDns);
-  xEventGroupWaitBits(wifi_events, kDnsStopped, pdTRUE, pdFALSE, portMAX_DELAY);
-  ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
-  ESP_LOGI(kTag, "Wi-Fi recovered; setup AP stopped");
 }
 
 void run_station(esp_netif_t *ap_netif) {
@@ -301,7 +330,7 @@ void wifi_task(void *) {
 
   Credentials credentials;
   if (!load_credentials(nvs_available, credentials)) {
-    start_access_point(ap_netif, WIFI_MODE_AP, false);
+    start_access_point(ap_netif, WIFI_MODE_APSTA, false);
     vTaskDelete(nullptr);
     return;
   }
@@ -327,6 +356,37 @@ void start(bool nvs_available) {
   if (xTaskCreate(wifi_task, "pandadesk_wifi", 4096, nullptr, 5, nullptr) != pdPASS) {
     ESP_LOGE(kTag, "Could not create Wi-Fi task");
   }
+}
+
+bool scan_networks() {
+  SetupLock lock(setup_radio);
+  return captive_portal_url() && esp_wifi_scan_start(nullptr, true) == ESP_OK;
+}
+
+bool test_credentials(const char *ssid, const char *password) {
+  SetupLock lock(setup_radio);
+#ifdef CONFIG_PANDACORE_WIFI_STATION
+  return captive_portal_url() &&
+         pandacore::wifi_station::test_and_restore(station_events(), kConnectTimeout, ssid, password);
+#else
+  wifi_config_t previous{}, trial{};
+  if (!captive_portal_url() || esp_wifi_get_config(WIFI_IF_STA, &previous) != ESP_OK) return false;
+  if (std::strlen(ssid) > sizeof(trial.sta.ssid) || std::strlen(password) >= sizeof(trial.sta.password)) return false;
+  std::memcpy(trial.sta.ssid, ssid, std::strlen(ssid));
+  std::memcpy(trial.sta.password, password, std::strlen(password));
+  esp_wifi_disconnect();
+  g_connected.store(false);
+  const bool got_ip = esp_wifi_set_config(WIFI_IF_STA, &trial) == ESP_OK && connect_with_timeout();
+  wifi_ap_record_t record{};
+  const bool matched = got_ip && esp_wifi_sta_get_ap_info(&record) == ESP_OK &&
+                       std::strcmp(reinterpret_cast<const char *>(record.ssid), ssid) == 0;
+  // A test must never trigger automatic recovery or replace the saved network.
+  esp_wifi_disconnect();
+  g_connected.store(false);
+  xEventGroupClearBits(wifi_events, kGotIp);
+  const bool restored = esp_wifi_set_config(WIFI_IF_STA, &previous) == ESP_OK;
+  return restored && matched;
+#endif
 }
 
 const char *hostname() { return g_hostname.load(); }

@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#111111">
   <title>PandaDesk</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <style>
     :root{color-scheme:dark;font:16px/1.5 system-ui,sans-serif;color:#f5f5f5;background:#111111;font-synthesis:none}
     *{box-sizing:border-box}body{min-height:100vh;max-width:1000px;margin:0 auto;padding:24px;display:flex;flex-direction:column}
@@ -26,7 +27,7 @@
     main{flex:1}.footer{display:flex;justify-content:center;align-items:center;gap:12px;margin-top:auto;padding-top:18px;color:#a3a3a3;font-size:1rem}.repo-link{display:inline-flex;align-items:center;gap:8px;color:#b5b5b5;text-decoration:none}.repo-link:hover{color:#fff}.repo-link:focus-visible{outline:3px solid #ffffff;outline-offset:3px;border-radius:3px}.repo-link svg{width:20px;height:20px;fill:currentColor}
     #home-page .grid{align-items:start}.home-status,.home-controls{display:grid;gap:18px;min-width:0;align-content:start}.preset-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.preset-controls button{display:grid;gap:2px;min-width:0;text-align:left}.preset-controls button:hover:not(:disabled),#preset-save-submit:hover:not(:disabled){background:#4a4a4a;border-color:#a3a3a3}.preset-name{font-size:1.1rem;font-weight:500}.preset-height{font-size:.85rem;color:#b5b5b5}.preset-save{margin-top:14px}.preset-save summary{width:fit-content;color:#b5b5b5;cursor:pointer;font-size:.9rem}.preset-save summary:hover{color:#fff;text-decoration:underline}.preset-save summary:focus-visible{outline:3px solid #fff;outline-offset:4px;border-radius:3px}.preset-save-form{display:grid;gap:10px;margin-top:12px}.preset-save-form p{margin:0;font-size:.85rem;color:#b5b5b5}.status-group+.status-group{border-top:1px solid #3d3d3d;margin-top:18px;padding-top:14px}.alert{padding:14px;border:1px solid;border-radius:10px;margin-bottom:18px;overflow-wrap:anywhere}.alert-success{background:#143b2a;border-color:#22c55e;color:#dcfce7}.alert-error{background:#451a1a;border-color:#ef4444;color:#fee2e2}.alert-info{background:#3c2e16;border-color:#eab308;color:#fef3c7}.alert a{color:#facc15;font-weight:600}.help:empty{display:none}
     .toast-stack{position:fixed;z-index:1000;top:max(16px,env(safe-area-inset-top));right:max(16px,env(safe-area-inset-right));width:min(440px,calc(100% - 32px));display:grid;gap:10px;pointer-events:none}.toast-stack .alert{position:relative;margin:0;padding-right:56px;box-shadow:0 8px 28px #0006;pointer-events:auto;animation:toast-in .2s ease-out}.toast-close{position:absolute;top:6px;right:6px;display:grid;place-items:center;width:36px;height:36px;padding:0;border:0;border-radius:50%;background:transparent;font-size:1.4rem;line-height:1;cursor:pointer}.toast-close:hover{background:#ffffff1a}.toast-close-icon{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;pointer-events:none}.toast-countdown{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg);pointer-events:none}.toast-countdown[hidden]{display:none}.toast-countdown svg{display:block;width:100%;height:100%}.toast-countdown circle{fill:none;stroke:currentColor;stroke-width:2}.toast-countdown-track{opacity:.2}.toast-countdown-fill{stroke-dasharray:100;stroke-dashoffset:100;stroke-linecap:round}@keyframes toast-in{from{opacity:0;transform:translateX(12px)}to{opacity:1;transform:translateX(0)}}@media(prefers-reduced-motion:reduce){.toast-stack .alert{animation:none}}
-    #filesystem-form{margin-top:28px;padding-top:24px;border-top:1px solid #3d3d3d}#update-dialog,#restart-dialog{width:440px}.update-progress-label{display:flex;justify-content:space-between;gap:12px;margin-top:18px}.update-progress-label output{color:#b5b5b5}#update-dialog progress{display:block;width:100%;height:14px;margin-top:8px;accent-color:#f5f5f5}#update-message,#restart-message{margin:18px 0 0}#update-message.error,#restart-message.error{color:#fca5a5}
+    #update-dialog,#restart-dialog{width:440px}.update-progress-label{display:flex;justify-content:space-between;gap:12px;margin-top:18px}.update-progress-label output{color:#b5b5b5}#update-dialog progress{display:block;width:100%;height:14px;margin-top:8px;accent-color:#f5f5f5}#update-message,#restart-message{margin:18px 0 0}#update-message.error,#restart-message.error{color:#fca5a5}
     .info-toolbar{display:flex;justify-content:flex-start;margin-bottom:20px}#info-refresh{display:inline-flex;align-items:center;gap:8px}#info-status:not([hidden]){margin-bottom:20px}.info-grid{display:grid;gap:22px;grid-template-columns:repeat(2,minmax(0,1fr))}.info-grid .status-group{min-width:0;margin:0;padding:0;border:0}.info-grid .details{grid-template-columns:minmax(100px,1fr) minmax(0,1.2fr);font-size:.9rem}@media(max-width:680px){.info-grid{grid-template-columns:1fr}}
     .version-status{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px}.update-badge{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border:1px solid #28794b;border-radius:999px;background:#143b2a;color:#86efac;font-size:.75rem;text-decoration:none;white-space:nowrap}.update-badge[hidden]{display:none}.update-badge .button-icon{width:14px;height:14px}.update-badge:hover{background:#1a4b36;color:#bbf7d0}.update-badge:focus-visible{outline:3px solid #86efac;outline-offset:2px}.alert-success a{color:#86efac}
     .logs-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:14px}.logs-toolbar .check-field{margin-right:auto}#logs-output{height:55vh;min-height:240px;overflow:auto;margin:14px 0 0;padding:14px;border:1px solid #3d3d3d;border-radius:8px;background:#111111;color:#d4d4d4;font:13px/1.5 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere}#logs-output:focus-visible{outline:3px solid #ffffff;outline-offset:2px}.logs-actions{display:flex;align-items:center;gap:12px;margin-left:auto}.logs-badge{display:inline-flex;align-items:center;gap:7px;padding:4px 9px;border:1px solid #525252;border-radius:999px;background:#292929;color:#b5b5b5;font-size:.8rem;white-space:nowrap}.logs-dot{width:7px;height:7px;border-radius:50%;background:currentColor}.logs-badge[data-live="true"]{border-color:#28794b;background:#143b2a;color:#86efac}.logs-badge[data-live="true"] .logs-dot{background:#4ade80;animation:logs-live-pulse 1.5s ease-out infinite}@keyframes logs-live-pulse{0%{box-shadow:0 0 0 0 #4ade8070}100%{box-shadow:0 0 0 6px #4ade8000}}@media(prefers-reduced-motion:reduce){.logs-badge[data-live="true"] .logs-dot{animation:none}}
@@ -156,7 +157,6 @@
                 <h3>Software</h3>
                 <dl class="details">
                   <dt>Firmware version</dt><dd class="version-status"><span id="status-firmware-version">—</span><a id="firmware-update" class="update-badge" target="_blank" rel="noopener noreferrer" hidden><svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"></path></svg>Update available</a></dd>
-                  <dt>Filesystem version</dt><dd class="version-status"><span id="status-filesystem-version">—</span><a id="filesystem-update" class="update-badge" target="_blank" rel="noopener noreferrer" hidden><svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"></path></svg>Update available</a></dd>
                 </dl>
               </section>
               <section class="status-group">
@@ -317,14 +317,10 @@
         <details class="settings-details">
           <summary><span>Firmware update</span><span class="expand-icon" aria-hidden="true"></span></summary>
           <div class="settings-content">
-            <p class="muted">Install firmware or WebUI filesystem images (.bin). Keep the device powered until it restarts.</p>
+            <p class="muted">Choose the pandadesk-v2.x.x-ota.bin file to update the firmware and web UI together. Keep the device powered until it restarts.</p>
             <form id="firmware-form" class="wifi-form">
-              <label class="wifi-field" for="firmware-file">Firmware file<input id="firmware-file" type="file" accept=".bin,application/octet-stream" required></label>
+              <label class="wifi-field" for="firmware-file">OTA file<input id="firmware-file" type="file" accept=".bin,application/octet-stream" required></label>
               <button id="firmware-upload" type="submit">Upload and install</button>
-            </form>
-            <form id="filesystem-form" class="wifi-form">
-              <label class="wifi-field" for="filesystem-file">Filesystem file<input id="filesystem-file" type="file" accept=".bin,application/octet-stream" required></label>
-              <button id="filesystem-upload" type="submit">Upload filesystem</button>
             </form>
           </div>
         </details>
@@ -417,7 +413,7 @@
       settingsToastTimer = setTimeout(clearSettingsToast, Math.max(0, remaining));
     }
 
-    let installedVersions = {};
+    let installedVersion;
     let latestRelease = null;
     let updateCheckStarted = false;
     let updateToastShown = false;
@@ -442,31 +438,19 @@
     }
 
     function showAvailableUpdates() {
-      const updates = {};
       const tag = parseVersion(latestRelease?.tag_name);
-      if (tag && !tag.prerelease && !latestRelease.draft && !latestRelease.prerelease && Array.isArray(latestRelease.assets)) {
-        for (const asset of latestRelease.assets) {
-          if (!asset || asset.state !== 'uploaded' || !(asset.size > 0) || typeof asset.name !== 'string') continue;
-          const match = /^PandaDesk_(firmware|filesystem)_v(.+)\.bin$/.exec(asset.name);
-          if (!match) continue;
-          const [, kind, version] = match;
-          if (isNewerVersion(version, installedVersions[kind]) && (!updates[kind] || isNewerVersion(version, updates[kind]))) {
-            updates[kind] = version;
-          }
-        }
-      }
-      const releaseUrl = tag ? `https://github.com/derDeno/PandaDesk/releases/tag/${encodeURIComponent(latestRelease.tag_name)}` : '';
-      for (const kind of ['firmware', 'filesystem']) {
-        const badge = $(`#${kind}-update`);
-        badge.hidden = !updates[kind];
-        if (updates[kind]) {
-          badge.href = releaseUrl;
-          badge.title = `${kind === 'firmware' ? 'Firmware' : 'Filesystem'} v${updates[kind]} is available`;
-        }
-      }
-      if (Object.keys(updates).length) {
-        setText('#updates-toast-message', `Update available: ${Object.entries(updates).map(([kind, version]) => `${kind} v${version}`).join(' and ')}.`);
-        $('#updates-toast-link').href = releaseUrl;
+      const version = tag && latestRelease.tag_name.replace(/^v/, '');
+      const available = tag && !latestRelease.draft && !latestRelease.prerelease &&
+        isNewerVersion(version, installedVersion) && Array.isArray(latestRelease.assets) &&
+        latestRelease.assets.some(asset => asset?.state === 'uploaded' && asset.size > 0 &&
+          asset.name === 'pandadesk-v' + version + '-ota.bin');
+      const badge = $('#firmware-update');
+      badge.hidden = !available;
+      if (available) {
+        badge.href = 'https://github.com/derDeno/PandaDesk/releases/tag/' + encodeURIComponent(latestRelease.tag_name);
+        badge.title = 'Firmware v' + version + ' is available';
+        setText('#updates-toast-message', 'Update available: firmware v' + version + '.');
+        $('#updates-toast-link').href = badge.href;
         if (!updateToastShown) {
           $('#updates-toast').hidden = false;
           updateToastShown = true;
@@ -506,8 +490,7 @@
       setText('#network-ip', network.ip || '—');
       setText('#network-mac', network.mac || '—');
       setText('#status-firmware-version', state.firmware_version || 'unknown');
-      setText('#status-filesystem-version', state.filesystem_version || 'unknown');
-      installedVersions = {firmware: state.firmware_version, filesystem: state.filesystem_version};
+      installedVersion = state.firmware_version;
       showAvailableUpdates();
       const uptime = Number.isFinite(state.uptime) && state.uptime >= 0 ? Math.floor(state.uptime) : null;
       setText('#device-uptime', uptime === null ? '—' : `${Math.floor(uptime / 3600)}h ${Math.floor(uptime / 60) % 60}m ${uptime % 60}s`);
@@ -874,26 +857,25 @@
     }
 
     let updateBusy = false;
-    async function uploadImage(event, kind) {
+    async function uploadFirmware(event) {
       event.preventDefault();
-      const file = $(`#${kind}-file`).files[0];
+      const file = $('#firmware-file').files[0];
       if (!file || updateBusy) return;
       updateBusy = true;
       $('#firmware-upload').disabled = true;
-      $('#filesystem-upload').disabled = true;
       $('#update-close').hidden = true;
       $('#upload-progress').value = 0;
       $('#install-progress').value = 0;
       setText('#upload-percent', '0%');
       setText('#install-status', 'Waiting');
-      setText('#update-title', kind === 'firmware' ? 'Updating firmware' : 'Updating filesystem');
+      setText('#update-title', 'Updating firmware and web UI');
       $('#update-message').className = '';
       setText('#update-message', 'Uploading image. Keep the device powered.');
       $('#update-dialog').showModal();
       try {
         await new Promise((resolve, reject) => {
           const request = new XMLHttpRequest();
-          request.open('POST', `/api/v1/update/${kind}`);
+          request.open('POST', '/api/v1/update/firmware');
           request.setRequestHeader('Content-Type', 'application/octet-stream');
           request.responseType = 'json';
           request.timeout = 120000;
@@ -920,11 +902,9 @@
               return;
             }
             const errors = {
-              not_pandadesk_firmware: 'This image is not a PandaDesk firmware build.',
+              not_pandadesk_firmware: 'Select the complete PandaDesk 2.x release image, including the web UI.',
               invalid_firmware_image: 'The firmware image is invalid or incomplete.',
-              invalid_filesystem_image: 'The filesystem image is invalid or incomplete.',
-              invalid_firmware_size: 'The firmware image is empty or too large.',
-              invalid_filesystem_size: 'The filesystem image is empty or too large.',
+              invalid_firmware_size: 'The firmware file is too small or too large.',
               reboot_schedule_failed: 'The image was installed, but automatic reboot failed. Restart the device manually.'
             };
             reject(new Error(errors[result.error] || 'Update failed. Check the image and try again.'));
@@ -946,12 +926,8 @@
         setText('#update-message', error.message);
         $('#update-close').hidden = false;
         $('#firmware-upload').disabled = false;
-        $('#filesystem-upload').disabled = false;
       }
     }
-
-    function uploadFirmware(event) { return uploadImage(event, 'firmware'); }
-    function uploadFilesystem(event) { return uploadImage(event, 'filesystem'); }
 
     async function restartDevice() {
       const button = $('#restart-device');
@@ -1377,7 +1353,6 @@
     $('#mqtt-form').addEventListener('submit', saveMqttSettings);
     $('#mqtt-enabled').addEventListener('change', () => setMqttFieldsVisible($('#mqtt-enabled').checked));
     $('#firmware-form').addEventListener('submit', uploadFirmware);
-    $('#filesystem-form').addEventListener('submit', uploadFilesystem);
     $('#update-close').addEventListener('click', () => $('#update-dialog').close());
     $('#update-dialog').addEventListener('cancel', event => { if (updateBusy) event.preventDefault(); });
     $('#reset-open').addEventListener('click', () => $('#reset-dialog').showModal());
