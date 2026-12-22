@@ -52,8 +52,8 @@ jobs:
           body: |
             ### Install or update
 
-            - **USB installation** uses `pandadesk-v${{ env.firmware_version }}-full.bin` at `0x0`. Use it for new boards, upgrades from 1.x, or upgrades from firmware that used the combined USB/OTA image. Record your settings first. Flashing the full image clears Wi-Fi, desk, and MQTT settings.
-            - **Web UI updates** use `pandadesk-v${{ env.firmware_version }}-ota.bin`. Once the app-only updater is installed, select the OTA file under **Settings → Firmware update**. OTA retains your settings.
+            - **USB installation** uses `pandadesk-v${{ env.firmware_version }}-full.bin` at `0x0`. Flashing the full image clears saved settings.
+            - **Web UI updates** use `pandadesk-v${{ env.firmware_version }}-ota.bin`. Select the file under **Settings → Firmware update** and keep PandaDesk powered through the restart. The update keeps your settings.
           fail_on_unmatched_files: true
           files: |
             .pio/build/pandadesk-c6/pandadesk-v${{ env.firmware_version }}-full.bin
