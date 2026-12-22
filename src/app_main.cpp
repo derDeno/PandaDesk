@@ -9,7 +9,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "nvs.h"
+#include "pandadesk/settings.hpp"
 #include "nvs_flash.h"
 
 #include "pandadesk/api.hpp"
@@ -69,14 +69,13 @@ void initialize_safe_gpio() {
 uint8_t load_led_brightness(bool nvs_available) {
   if (!nvs_available) return pandadesk::status_led::kDefaultBrightness;
 
-  nvs_handle_t settings;
-  if (nvs_open("device", NVS_READONLY, &settings) != ESP_OK) return pandadesk::status_led::kDefaultBrightness;
+  pandadesk::SettingsNamespace settings("device", NVS_READONLY);
+  if (settings.status() != ESP_OK) return pandadesk::status_led::kDefaultBrightness;
 
   uint8_t brightness = pandadesk::status_led::kDefaultBrightness;
-  if (nvs_get_u8(settings, "led_brightness", &brightness) != ESP_OK || brightness > 100) {
+  if (nvs_get_u8(settings.handle(), "led_brightness", &brightness) != ESP_OK || brightness > 100) {
     brightness = pandadesk::status_led::kDefaultBrightness;
   }
-  nvs_close(settings);
   return brightness;
 }
 
@@ -95,7 +94,6 @@ void apply_led_brightness(uint8_t brightness) {
   channel.gpio_num = pandadesk::pins::status_led;
   channel.speed_mode = LEDC_LOW_SPEED_MODE;
   channel.channel = LEDC_CHANNEL_0;
-  channel.intr_type = LEDC_INTR_DISABLE;
   channel.timer_sel = LEDC_TIMER_0;
   channel.duty = max_duty * brightness / 100;
   channel.hpoint = 0;
@@ -131,7 +129,6 @@ extern "C" void app_main() {
   const bool nvs_available = nvs_result == ESP_OK;
   if (!nvs_available) ESP_LOGW(kTag, "Settings unavailable: %s", esp_err_to_name(nvs_result));
   apply_led_brightness(load_led_brightness(nvs_available));
-  pandadesk::api::mount_webui();
   ESP_LOGI(kTag, "Firmware %s booted", esp_app_get_description()->version);
   ESP_LOGI(kTag, "Desk transports start only for a supported saved profile/model");
   pandadesk::wifi::start(nvs_available);

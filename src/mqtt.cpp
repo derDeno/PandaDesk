@@ -15,11 +15,19 @@
 #include "freertos/event_groups.h"
 #include "freertos/task.h"
 #include "mqtt_client.h"
-#include "nvs.h"
+#include "pandadesk/settings.hpp"
+#include "sdkconfig.h"
 #include "pandadesk/api.hpp"
 #include "pandadesk/jiecang_transport.hpp"
 #include "pandadesk/loctek_transport.hpp"
 #include "pandadesk/wifi.hpp"
+
+#ifdef CONFIG_PANDACORE_MQTT
+#include "pandacore/mqtt.hpp"
+#endif
+#ifdef CONFIG_PANDACORE_DISCOVERY
+#include "pandacore/discovery.hpp"
+#endif
 
 namespace pandadesk::mqtt {
 namespace {
@@ -60,15 +68,14 @@ bool read_string(nvs_handle_t handle, const char *key, char *value, size_t capac
 
 bool load_settings(Settings *settings) {
   if (settings == nullptr) return false;
-  nvs_handle_t handle;
-  if (nvs_open("mqtt", NVS_READONLY, &handle) != ESP_OK) return true;
+  SettingsNamespace settings_nvs("mqtt", NVS_READONLY);
+  if (settings_nvs.status() != ESP_OK) return true;
   uint8_t enabled = 0;
-  nvs_get_u8(handle, "enabled", &enabled);
-  nvs_get_u16(handle, "port", &settings->port);
-  const bool valid = read_string(handle, "host", settings->host, sizeof(settings->host)) &&
-                     read_string(handle, "username", settings->username, sizeof(settings->username)) &&
-                     read_string(handle, "password", settings->password, sizeof(settings->password));
-  nvs_close(handle);
+  nvs_get_u8(settings_nvs.handle(), "enabled", &enabled);
+  nvs_get_u16(settings_nvs.handle(), "port", &settings->port);
+  const bool valid = read_string(settings_nvs.handle(), "host", settings->host, sizeof(settings->host)) &&
+                     read_string(settings_nvs.handle(), "username", settings->username, sizeof(settings->username)) &&
+                     read_string(settings_nvs.handle(), "password", settings->password, sizeof(settings->password));
   settings->enabled = enabled != 0 && settings->host[0] != '\0' && settings->port != 0;
   return valid;
 }
@@ -113,21 +120,24 @@ const char *desk_profile() {
 bool load_height_limits(uint16_t *minimum, uint16_t *maximum) {
   *minimum = kDefaultMinHeight;
   *maximum = kDefaultMaxHeight;
-  nvs_handle_t handle;
-  const esp_err_t result = nvs_open("device", NVS_READONLY, &handle);
+  SettingsNamespace settings_nvs("device", NVS_READONLY);
+  const esp_err_t result = settings_nvs.status();
   if (result == ESP_ERR_NVS_NOT_FOUND) return true;
   if (result != ESP_OK) return false;
-  const esp_err_t min_result = nvs_get_u16(handle, "min_h_tenths", minimum);
-  const esp_err_t max_result = nvs_get_u16(handle, "max_h_tenths", maximum);
-  nvs_close(handle);
+  const esp_err_t min_result = nvs_get_u16(settings_nvs.handle(), "min_h_tenths", minimum);
+  const esp_err_t max_result = nvs_get_u16(settings_nvs.handle(), "max_h_tenths", maximum);
   return (min_result == ESP_OK || min_result == ESP_ERR_NVS_NOT_FOUND) &&
          (max_result == ESP_OK || max_result == ESP_ERR_NVS_NOT_FOUND) &&
          *minimum < *maximum && *maximum <= 2000;
 }
 
 int publish(esp_mqtt_client_handle_t client, const char *topic, const char *payload, bool retain = true) {
+#ifdef CONFIG_PANDACORE_MQTT
+  return pandacore::mqtt::publish_now(client, topic, payload, 0, retain);
+#else
   if (client == nullptr || topic == nullptr || payload == nullptr) return ESP_FAIL;
   return esp_mqtt_client_publish(client, topic, payload, 0, 0, retain ? 1 : 0);
+#endif
 }
 
 void add_common_config(cJSON *config, const char *entity_name, const char *entity_id) {
@@ -150,8 +160,17 @@ void add_common_config(cJSON *config, const char *entity_name, const char *entit
 
 void publish_discovery_config(esp_mqtt_client_handle_t client, const char *component,
                               const char *entity_id, cJSON *config) {
+#ifdef CONFIG_PANDACORE_DISCOVERY
+  const auto path = pandacore::discovery::config_topic(component, gDeviceId, entity_id, kDiscoveryPrefix);
+  if (path.empty()) {
+    cJSON_Delete(config);
+    return;
+  }
+  const char *topic = path.c_str();
+#else
   char topic[112];
   std::snprintf(topic, sizeof(topic), "%s/%s/%s/%s/config", kDiscoveryPrefix, component, gDeviceId, entity_id);
+#endif
   char *payload = config == nullptr ? nullptr : cJSON_PrintUnformatted(config);
   if (config == nullptr) {
     publish(client, topic, "");
@@ -406,12 +425,11 @@ void handle_setting_command(const char *command, esp_mqtt_event_handle_t event) 
     const bool is_minimum = std::strcmp(command, "min_height_cm") == 0;
     if (is_minimum ? height >= maximum : height <= minimum) return;
     if (height == (is_minimum ? minimum : maximum)) return;
-    nvs_handle_t settings;
-    esp_err_t result = nvs_open("device", NVS_READWRITE, &settings);
+    SettingsNamespace settings("device", NVS_READWRITE);
+    esp_err_t result = settings.status();
     if (result == ESP_OK) {
-      result = nvs_set_u16(settings, is_minimum ? "min_h_tenths" : "max_h_tenths", height);
-      if (result == ESP_OK) result = nvs_commit(settings);
-      nvs_close(settings);
+      result = nvs_set_u16(settings.handle(), is_minimum ? "min_h_tenths" : "max_h_tenths", height);
+      if (result == ESP_OK) result = settings.commit();
     }
     if (result != ESP_OK) {
       ESP_LOGW(kTag, "Could not save Home Assistant height limit: %s", esp_err_to_name(result));
@@ -422,9 +440,13 @@ void handle_setting_command(const char *command, esp_mqtt_event_handle_t event) 
 }
 
 void handle_command(esp_mqtt_event_handle_t event) {
+#ifdef CONFIG_PANDACORE_MQTT
+  if (!pandacore::mqtt::complete_message(*event)) return;
+#else
   if (event->topic == nullptr || event->data == nullptr || event->data_len == 0) return;
   // Commands must be complete and live, never replayed from a retained broker value.
   if (event->current_data_offset != 0 || event->total_data_len != event->data_len) return;
+#endif
   if (message_is(event, kHaStatusTopic, "online")) {
     xEventGroupSetBits(gEvents, kRefresh);
     return;
@@ -517,31 +539,38 @@ void set_device_id() {
   std::snprintf(gCommandTopic, sizeof(gCommandTopic), "pandadesk/%s/cmd", gDeviceId);
 }
 
+esp_mqtt_client_handle_t start_broker(const Settings& settings) {
+  esp_mqtt_client_config_t config{};
+  config.broker.address.hostname = settings.host;
+  config.broker.address.port = settings.port;
+  config.broker.address.transport = MQTT_TRANSPORT_OVER_TCP;
+  config.credentials.username = settings.username[0] == '\0' ? nullptr : settings.username;
+  config.credentials.authentication.password = settings.password[0] == '\0' ? nullptr : settings.password;
+  config.session.keepalive = 60;
+  config.session.last_will.topic = gAvailabilityTopic;
+  config.session.last_will.msg = "offline";
+  config.session.last_will.qos = 0;
+  config.session.last_will.retain = 1;
+  esp_mqtt_client_handle_t client = nullptr;
+#ifdef CONFIG_PANDACORE_MQTT
+  pandacore::mqtt::start_transport(config, mqtt_event_handler, nullptr, client);
+#else
+  client = esp_mqtt_client_init(&config);
+  if (client != nullptr &&
+      (esp_mqtt_client_register_event(client, MQTT_EVENT_ANY, mqtt_event_handler, nullptr) != ESP_OK ||
+       esp_mqtt_client_start(client) != ESP_OK)) {
+    esp_mqtt_client_destroy(client);
+    client = nullptr;
+  }
+#endif
+  return client;
+}
+
 void mqtt_task(void *) {
   while (true) {
     Settings settings{};
     load_settings(&settings);
-    esp_mqtt_client_handle_t client = nullptr;
-    if (settings.enabled) {
-      esp_mqtt_client_config_t config{};
-      config.broker.address.hostname = settings.host;
-      config.broker.address.port = settings.port;
-      config.broker.address.transport = MQTT_TRANSPORT_OVER_TCP;
-      config.credentials.username = settings.username[0] == '\0' ? nullptr : settings.username;
-      config.credentials.authentication.password = settings.password[0] == '\0' ? nullptr : settings.password;
-      config.session.keepalive = 60;
-      config.session.last_will.topic = gAvailabilityTopic;
-      config.session.last_will.msg = "offline";
-      config.session.last_will.qos = 0;
-      config.session.last_will.retain = 1;
-      client = esp_mqtt_client_init(&config);
-      if (client != nullptr && esp_mqtt_client_register_event(client, MQTT_EVENT_ANY, mqtt_event_handler, nullptr) == ESP_OK &&
-          esp_mqtt_client_start(client) == ESP_OK) {
-      } else if (client != nullptr) {
-        esp_mqtt_client_destroy(client);
-        client = nullptr;
-      }
-    }
+    auto client = settings.enabled ? start_broker(settings) : nullptr;
     if (client == nullptr && settings.enabled) ESP_LOGE(kTag, "Could not start MQTT client");
 
     uint32_t last_sequence = UINT32_MAX;

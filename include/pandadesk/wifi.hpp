@@ -4,6 +4,8 @@ namespace pandadesk::wifi {
 const char *hostname();
 const char *dhcp_hostname();
 const char *captive_portal_url();
+bool scan_networks();
+bool test_credentials(const char *ssid, const char *password);
 bool connected();
 bool mdns_available();
 struct Status {

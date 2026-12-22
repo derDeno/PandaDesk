@@ -11,7 +11,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
-#include "nvs.h"
+#include "pandadesk/settings.hpp"
 #include "pandadesk/pins.hpp"
 
 namespace pandadesk::loctek_transport {
@@ -73,15 +73,14 @@ bool supported_model(const char *model) {
 
 bool configured_profile(bool nvs_available) {
   if (!nvs_available) return false;
-  nvs_handle_t settings;
-  if (nvs_open("device", NVS_READONLY, &settings) != ESP_OK) return false;
+  SettingsNamespace settings("device", NVS_READONLY);
+  if (settings.status() != ESP_OK) return false;
   char profile[33]{};
   char model[33]{};
   size_t profile_size = sizeof(profile);
   size_t model_size = sizeof(model);
-  const esp_err_t profile_result = nvs_get_str(settings, "desk_profile", profile, &profile_size);
-  const esp_err_t model_result = nvs_get_str(settings, "desk_model", model, &model_size);
-  nvs_close(settings);
+  const esp_err_t profile_result = nvs_get_str(settings.handle(), "desk_profile", profile, &profile_size);
+  const esp_err_t model_result = nvs_get_str(settings.handle(), "desk_model", model, &model_size);
   return profile_result == ESP_OK && model_result == ESP_OK &&
          std::strcmp(profile, "loctek_flexispot_rj45") == 0 && supported_model(model);
 }
@@ -197,12 +196,10 @@ void read_height(const Frame &frame) {
                                                           ((frame.bytes[4] & 0x80) ? 1 : 10));
   if (displayed_tenths == 0) return;
 
-  nvs_handle_t settings;
   uint16_t minimum = 600, maximum = 1250;
-  if (nvs_open("device", NVS_READONLY, &settings) == ESP_OK) {
-    nvs_get_u16(settings, "min_h_tenths", &minimum);
-    nvs_get_u16(settings, "max_h_tenths", &maximum);
-    nvs_close(settings);
+  if (const SettingsNamespace settings("device", NVS_READONLY); settings.status() == ESP_OK) {
+    nvs_get_u16(settings.handle(), "min_h_tenths", &minimum);
+    nvs_get_u16(settings.handle(), "max_h_tenths", &maximum);
   }
   uint16_t height = displayed_tenths;
   if (height < minimum && static_cast<uint32_t>(height) * 254 / 100 >= minimum &&

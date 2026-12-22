@@ -1,7 +1,7 @@
 #include "pandadesk/api.hpp"
 
 #include <cstdio>
-#include <cctype>
+#include <string_view>
 #include <cstring>
 #include <cmath>
 #include <cinttypes>
@@ -12,11 +12,12 @@
 
 #include "cJSON.h"
 #include "esp_app_desc.h"
+#include "esp_app_format.h"
 #include "esp_chip_info.h"
 #include "esp_flash.h"
 #include "esp_heap_caps.h"
 #include "esp_http_server.h"
-#include "esp_littlefs.h"
+#include "esp_wifi.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
 #include "esp_partition.h"
@@ -24,8 +25,9 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "nvs.h"
+#include "pandadesk/settings.hpp"
 #include "nvs_flash.h"
+#include "sdkconfig.h"
 #include "pandadesk/jiecang_rj12.hpp"
 #include "pandadesk/jiecang_transport.hpp"
 #include "pandadesk/loctek_transport.hpp"
@@ -34,6 +36,16 @@
 #include "pandadesk/pins.hpp"
 #include "pandadesk/status_led.hpp"
 #include "pandadesk/wifi.hpp"
+
+#ifdef CONFIG_PANDACORE_WEB_ASSETS
+#include "pandacore/web_assets.hpp"
+#endif
+#ifdef CONFIG_PANDACORE_OTA
+#include "pandacore/ota.hpp"
+#endif
+#ifdef CONFIG_PANDACORE_HTTP
+#include "pandacore/http.hpp"
+#endif
 
 namespace pandadesk::api {
 namespace {
@@ -46,18 +58,20 @@ constexpr size_t kMaxPasswordLength = 63;
 constexpr size_t kMaxMqttHostLength = 128;
 constexpr size_t kMaxMqttUsernameLength = 64;
 constexpr size_t kMaxMqttPasswordLength = 63;
-constexpr size_t kMaxUriLength = CONFIG_HTTPD_MAX_URI_LEN;
 constexpr uint16_t kDefaultMinHeightTenths = 600;
 constexpr uint16_t kDefaultMaxHeightTenths = 1250;
-constexpr char kWebUiRoot[] = "/webui";
-constexpr char kLittlefsPartitionLabel[] = "littlefs";
-constexpr char kWebUiVersionPath[] = "/webui/version.txt";
+#ifndef CONFIG_PANDACORE_WEB_ASSETS
+constexpr uint8_t kIndex[] = {
+#include "../.pio/index.inc"
+};
+constexpr uint8_t kPortal[] = {
+#include "../.pio/portal.inc"
+};
+constexpr uint8_t kFavicon[] = {
+#include "../.pio/favicon.inc"
+};
+#endif
 httpd_handle_t server = nullptr;
-
-const esp_partition_t *webui_partition() {
-  return esp_partition_find_first(
-      ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_LITTLEFS, kLittlefsPartitionLabel);
-}
 
 bool desk_ready() {
   return jiecang_transport::is_ready() || loctek_transport::is_ready();
@@ -88,9 +102,14 @@ esp_err_t queue_desk_move(jiecang_transport::Direction direction, uint16_t durat
 
 esp_err_t send_json(httpd_req_t *request, const char *status, const char *body) {
   httpd_resp_set_status(request, status);
+#ifdef CONFIG_PANDACORE_HTTP
+  httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+  return pandacore::http::json(request, body);
+#else
   httpd_resp_set_type(request, "application/json");
   httpd_resp_set_hdr(request, "Cache-Control", "no-store");
   return httpd_resp_sendstr(request, body);
+#endif
 }
 
 esp_err_t logs_handler(httpd_req_t *request) {
@@ -137,7 +156,6 @@ esp_err_t info_handler(httpd_req_t *request) {
   uint32_t flash_size = 0;
   const bool has_flash_size = esp_flash_get_size(nullptr, &flash_size) == ESP_OK;
   const esp_partition_t *running = esp_ota_get_running_partition();
-  const esp_partition_t *webui = webui_partition();
   char sha256[65]{};
   esp_app_get_elf_sha256(sha256, sizeof(sha256));
   cJSON *response = cJSON_CreateObject();
@@ -157,8 +175,6 @@ esp_err_t info_handler(httpd_req_t *request) {
       !cJSON_AddStringToObject(response, "firmware_partition", running ? running->label : "unknown") ||
       !(running ? cJSON_AddNumberToObject(response, "firmware_partition_bytes", running->size)
                 : cJSON_AddNullToObject(response, "firmware_partition_bytes")) ||
-      !(webui ? cJSON_AddNumberToObject(response, "webui_partition_bytes", webui->size)
-              : cJSON_AddNullToObject(response, "webui_partition_bytes")) ||
       !cJSON_AddNumberToObject(response, "reset_reason", esp_reset_reason()) ||
       !cJSON_AddNumberToObject(response, "heap_free_bytes", memory.total_free_bytes) ||
       !cJSON_AddNumberToObject(response, "heap_min_free_bytes", memory.minimum_free_bytes) ||
@@ -177,21 +193,6 @@ esp_err_t info_handler(httpd_req_t *request) {
 }
 
 esp_err_t state_handler(httpd_req_t *request) {
-  char filesystem_version[32] = "unknown";
-  FILE *version_file = std::fopen(kWebUiVersionPath, "r");
-  if (version_file != nullptr) {
-    if (std::fgets(filesystem_version, sizeof(filesystem_version), version_file) != nullptr) {
-      filesystem_version[std::strcspn(filesystem_version, "\r\n")] = '\0';
-      for (char *cursor = filesystem_version; *cursor != '\0'; ++cursor) {
-        if (!(std::isalnum(static_cast<unsigned char>(*cursor)) || *cursor == '.' || *cursor == '-' || *cursor == '+')) {
-          std::strcpy(filesystem_version, "unknown");
-          break;
-        }
-      }
-      if (filesystem_version[0] == '\0') std::strcpy(filesystem_version, "unknown");
-    }
-    std::fclose(version_file);
-  }
   const esp_app_desc_t *firmware = esp_app_get_description();
   const bool ready = desk_ready();
   const auto motion = desk_motion_state();
@@ -223,7 +224,6 @@ esp_err_t state_handler(httpd_req_t *request) {
                  : cJSON_AddNullToObject(response, "locked")) ||
       !cJSON_AddNumberToObject(response, "sequence", desk_state_sequence()) ||
       !cJSON_AddStringToObject(response, "firmware_version", firmware->version) ||
-      !cJSON_AddStringToObject(response, "filesystem_version", filesystem_version) ||
       !cJSON_AddNumberToObject(response, "uptime", esp_timer_get_time() / 1000000) ||
       !cJSON_AddBoolToObject(network, "connected", wifi_status.connected) ||
       !cJSON_AddBoolToObject(network, "mdns_available", wifi::mdns_available()) ||
@@ -278,14 +278,19 @@ esp_err_t capabilities_handler(httpd_req_t *request) {
 }
 
 bool receive_body(httpd_req_t *request, char *body, size_t capacity) {
-  if (request->content_len == 0 || request->content_len >= capacity) return false;
+  const size_t length = request->content_len;
+  if (length == 0 || length >= capacity) return false;
+#ifdef CONFIG_PANDACORE_HTTP
+  if (pandacore::http::read_body_bytes(request, body, capacity - 1) != ESP_OK) return false;
+#else
   size_t received = 0;
-  while (received < request->content_len) {
-    const int count = httpd_req_recv(request, body + received, request->content_len - received);
+  while (received < length) {
+    const int count = httpd_req_recv(request, body + received, length - received);
     if (count <= 0) return false;
     received += static_cast<size_t>(count);
   }
-  body[received] = '\0';
+#endif
+  body[length] = '\0';
   return true;
 }
 
@@ -348,13 +353,13 @@ esp_err_t move_handler(httpd_req_t *request) {
 bool read_height_bounds(uint16_t *minimum, uint16_t *maximum) {
   *minimum = kDefaultMinHeightTenths;
   *maximum = kDefaultMaxHeightTenths;
-  nvs_handle_t settings;
-  const esp_err_t result = nvs_open("device", NVS_READONLY, &settings);
+  SettingsNamespace settings("device", NVS_READONLY);
+  const esp_err_t result = settings.status();
   if (result == ESP_ERR_NVS_NOT_FOUND) return true;
   if (result != ESP_OK) return false;
-  const esp_err_t min_result = nvs_get_u16(settings, "min_h_tenths", minimum);
-  const esp_err_t max_result = nvs_get_u16(settings, "max_h_tenths", maximum);
-  nvs_close(settings);
+  const esp_err_t min_result = nvs_get_u16(settings.handle(), "min_h_tenths", minimum);
+  const esp_err_t max_result = nvs_get_u16(settings.handle(), "max_h_tenths", maximum);
+  settings.close();
   return (min_result == ESP_OK || min_result == ESP_ERR_NVS_NOT_FOUND) &&
          (max_result == ESP_OK || max_result == ESP_ERR_NVS_NOT_FOUND) &&
          *minimum < *maximum && *maximum <= 2000;
@@ -498,14 +503,14 @@ esp_err_t child_lock_handler(httpd_req_t *request) {
 esp_err_t wifi_settings_get_handler(httpd_req_t *request) {
   char ssid[kMaxSsidLength + 1]{};
   char password[kMaxPasswordLength + 1]{};
-  nvs_handle_t settings;
-  esp_err_t result = nvs_open("wifi", NVS_READONLY, &settings);
+  SettingsNamespace settings("wifi", NVS_READONLY);
+  esp_err_t result = settings.status();
   if (result == ESP_OK) {
     size_t ssid_size = sizeof(ssid);
     size_t password_size = sizeof(password);
-    const esp_err_t ssid_result = nvs_get_str(settings, "ssid", ssid, &ssid_size);
-    const esp_err_t password_result = nvs_get_str(settings, "password", password, &password_size);
-    nvs_close(settings);
+    const esp_err_t ssid_result = nvs_get_str(settings.handle(), "ssid", ssid, &ssid_size);
+    const esp_err_t password_result = nvs_get_str(settings.handle(), "password", password, &password_size);
+    settings.close();
     if ((ssid_result != ESP_OK && ssid_result != ESP_ERR_NVS_NOT_FOUND) ||
         (password_result != ESP_OK && password_result != ESP_ERR_NVS_NOT_FOUND)) {
       return send_json(request, "500 Internal Server Error", "{\"error\":\"settings_read_failed\"}");
@@ -557,16 +562,21 @@ esp_err_t wifi_settings_post_handler(httpd_req_t *request) {
     return send_json(request, "400 Bad Request", "{\"error\":\"invalid_wifi_settings\"}");
   }
 
-  nvs_handle_t settings;
-  esp_err_t result = nvs_open("wifi", NVS_READWRITE, &settings);
+  if (wifi::captive_portal_url() && !wifi::test_credentials(ssid, password)) {
+    cJSON_Delete(root);
+    return send_json(request, "400 Bad Request", "{\"error\":\"wifi_connection_failed\"}");
+  }
+
+  SettingsNamespace settings("wifi", NVS_READWRITE);
+  esp_err_t result = settings.status();
   if (result != ESP_OK) {
     cJSON_Delete(root);
     return send_json(request, "503 Service Unavailable", "{\"error\":\"settings_unavailable\"}");
   }
-  result = nvs_set_str(settings, "ssid", ssid);
-  if (result == ESP_OK) result = nvs_set_str(settings, "password", password);
-  if (result == ESP_OK) result = nvs_commit(settings);
-  nvs_close(settings);
+  result = nvs_set_str(settings.handle(), "ssid", ssid);
+  if (result == ESP_OK) result = nvs_set_str(settings.handle(), "password", password);
+  if (result == ESP_OK) result = settings.commit();
+  settings.close();
   cJSON_Delete(root);
   if (result != ESP_OK) return send_json(request, "500 Internal Server Error", "{\"error\":\"save_failed\"}");
   if (!schedule_restart()) {
@@ -593,17 +603,17 @@ esp_err_t device_settings_get_handler(httpd_req_t *request) {
   char model[33]{};
   uint8_t brightness = status_led::kDefaultBrightness;
   uint16_t minimum = kDefaultMinHeightTenths, maximum = kDefaultMaxHeightTenths;
-  nvs_handle_t settings;
-  esp_err_t result = nvs_open("device", NVS_READONLY, &settings);
+  SettingsNamespace settings("device", NVS_READONLY);
+  esp_err_t result = settings.status();
   if (result == ESP_OK) {
     size_t profile_size = sizeof(profile);
     size_t model_size = sizeof(model);
-    const esp_err_t profile_result = nvs_get_str(settings, "desk_profile", profile, &profile_size);
-    const esp_err_t model_result = nvs_get_str(settings, "desk_model", model, &model_size);
-    const esp_err_t brightness_result = nvs_get_u8(settings, "led_brightness", &brightness);
-    const esp_err_t min_result = nvs_get_u16(settings, "min_h_tenths", &minimum);
-    const esp_err_t max_result = nvs_get_u16(settings, "max_h_tenths", &maximum);
-    nvs_close(settings);
+    const esp_err_t profile_result = nvs_get_str(settings.handle(), "desk_profile", profile, &profile_size);
+    const esp_err_t model_result = nvs_get_str(settings.handle(), "desk_model", model, &model_size);
+    const esp_err_t brightness_result = nvs_get_u8(settings.handle(), "led_brightness", &brightness);
+    const esp_err_t min_result = nvs_get_u16(settings.handle(), "min_h_tenths", &minimum);
+    const esp_err_t max_result = nvs_get_u16(settings.handle(), "max_h_tenths", &maximum);
+    settings.close();
     if ((profile_result != ESP_OK && profile_result != ESP_ERR_NVS_NOT_FOUND) ||
         (model_result != ESP_OK && model_result != ESP_ERR_NVS_NOT_FOUND) ||
         (brightness_result != ESP_OK && brightness_result != ESP_ERR_NVS_NOT_FOUND) || brightness > 100 ||
@@ -681,19 +691,19 @@ esp_err_t device_settings_post_handler(httpd_req_t *request) {
   const uint8_t brightness = brightness_item == nullptr ? status_led::kDefaultBrightness : static_cast<uint8_t>(brightness_item->valueint);
   const uint16_t minimum = heights_valid ? static_cast<uint16_t>(std::lround(min_item->valuedouble * 10)) : 0;
   const uint16_t maximum = heights_valid ? static_cast<uint16_t>(std::lround(max_item->valuedouble * 10)) : 0;
-  nvs_handle_t settings;
-  esp_err_t result = nvs_open("device", NVS_READWRITE, &settings);
+  SettingsNamespace settings("device", NVS_READWRITE);
+  esp_err_t result = settings.status();
   if (result != ESP_OK) {
     cJSON_Delete(root);
     return send_json(request, "503 Service Unavailable", "{\"error\":\"settings_unavailable\"}");
   }
-  if (result == ESP_OK && profile_item != nullptr) result = nvs_set_str(settings, "desk_profile", profile);
-  if (result == ESP_OK && model_item != nullptr) result = nvs_set_str(settings, "desk_model", model);
-  if (result == ESP_OK && brightness_item != nullptr) result = nvs_set_u8(settings, "led_brightness", brightness);
-  if (result == ESP_OK && has_desk_settings) result = nvs_set_u16(settings, "min_h_tenths", minimum);
-  if (result == ESP_OK && has_desk_settings) result = nvs_set_u16(settings, "max_h_tenths", maximum);
-  if (result == ESP_OK) result = nvs_commit(settings);
-  nvs_close(settings);
+  if (result == ESP_OK && profile_item != nullptr) result = nvs_set_str(settings.handle(), "desk_profile", profile);
+  if (result == ESP_OK && model_item != nullptr) result = nvs_set_str(settings.handle(), "desk_model", model);
+  if (result == ESP_OK && brightness_item != nullptr) result = nvs_set_u8(settings.handle(), "led_brightness", brightness);
+  if (result == ESP_OK && has_desk_settings) result = nvs_set_u16(settings.handle(), "min_h_tenths", minimum);
+  if (result == ESP_OK && has_desk_settings) result = nvs_set_u16(settings.handle(), "max_h_tenths", maximum);
+  if (result == ESP_OK) result = settings.commit();
+  settings.close();
   cJSON_Delete(root);
   if (result != ESP_OK) return send_json(request, "500 Internal Server Error", "{\"error\":\"save_failed\"}");
 
@@ -720,18 +730,18 @@ esp_err_t mqtt_settings_get_handler(httpd_req_t *request) {
   char host[kMaxMqttHostLength + 1]{};
   char username[kMaxMqttUsernameLength + 1]{};
   char password[kMaxMqttPasswordLength + 1]{};
-  nvs_handle_t settings;
-  esp_err_t result = nvs_open("mqtt", NVS_READONLY, &settings);
+  SettingsNamespace settings("mqtt", NVS_READONLY);
+  esp_err_t result = settings.status();
   if (result == ESP_OK) {
     size_t host_size = sizeof(host);
     size_t username_size = sizeof(username);
     size_t password_size = sizeof(password);
-    const esp_err_t enabled_result = nvs_get_u8(settings, "enabled", &enabled);
-    const esp_err_t port_result = nvs_get_u16(settings, "port", &port);
-    const esp_err_t host_result = nvs_get_str(settings, "host", host, &host_size);
-    const esp_err_t username_result = nvs_get_str(settings, "username", username, &username_size);
-    const esp_err_t password_result = nvs_get_str(settings, "password", password, &password_size);
-    nvs_close(settings);
+    const esp_err_t enabled_result = nvs_get_u8(settings.handle(), "enabled", &enabled);
+    const esp_err_t port_result = nvs_get_u16(settings.handle(), "port", &port);
+    const esp_err_t host_result = nvs_get_str(settings.handle(), "host", host, &host_size);
+    const esp_err_t username_result = nvs_get_str(settings.handle(), "username", username, &username_size);
+    const esp_err_t password_result = nvs_get_str(settings.handle(), "password", password, &password_size);
+    settings.close();
     if ((enabled_result != ESP_OK && enabled_result != ESP_ERR_NVS_NOT_FOUND) ||
         (port_result != ESP_OK && port_result != ESP_ERR_NVS_NOT_FOUND) ||
         (host_result != ESP_OK && host_result != ESP_ERR_NVS_NOT_FOUND) ||
@@ -791,24 +801,24 @@ esp_err_t mqtt_settings_post_handler(httpd_req_t *request) {
   }
 
   char saved_password[kMaxMqttPasswordLength + 1]{};
-  nvs_handle_t settings;
-  esp_err_t result = nvs_open("mqtt", NVS_READWRITE, &settings);
+  SettingsNamespace settings("mqtt", NVS_READWRITE);
+  esp_err_t result = settings.status();
   if (result != ESP_OK) {
     cJSON_Delete(root);
     return send_json(request, "503 Service Unavailable", "{\"error\":\"settings_unavailable\"}");
   }
   if (password_length == 0 && !cJSON_IsTrue(clear_password_item)) {
     size_t saved_password_size = sizeof(saved_password);
-    const esp_err_t password_result = nvs_get_str(settings, "password", saved_password, &saved_password_size);
+    const esp_err_t password_result = nvs_get_str(settings.handle(), "password", saved_password, &saved_password_size);
     if (password_result != ESP_OK && password_result != ESP_ERR_NVS_NOT_FOUND) result = password_result;
   }
-  if (result == ESP_OK) result = nvs_set_u8(settings, "enabled", cJSON_IsTrue(enabled_item) ? 1 : 0);
-  if (result == ESP_OK) result = nvs_set_str(settings, "host", host);
-  if (result == ESP_OK) result = nvs_set_u16(settings, "port", static_cast<uint16_t>(port_item->valueint));
-  if (result == ESP_OK) result = nvs_set_str(settings, "username", username);
-  if (result == ESP_OK) result = nvs_set_str(settings, "password", password_length > 0 ? password : saved_password);
-  if (result == ESP_OK) result = nvs_commit(settings);
-  nvs_close(settings);
+  if (result == ESP_OK) result = nvs_set_u8(settings.handle(), "enabled", cJSON_IsTrue(enabled_item) ? 1 : 0);
+  if (result == ESP_OK) result = nvs_set_str(settings.handle(), "host", host);
+  if (result == ESP_OK) result = nvs_set_u16(settings.handle(), "port", static_cast<uint16_t>(port_item->valueint));
+  if (result == ESP_OK) result = nvs_set_str(settings.handle(), "username", username);
+  if (result == ESP_OK) result = nvs_set_str(settings.handle(), "password", password_length > 0 ? password : saved_password);
+  if (result == ESP_OK) result = settings.commit();
+  settings.close();
   cJSON_Delete(root);
   if (result != ESP_OK) return send_json(request, "500 Internal Server Error", "{\"error\":\"save_failed\"}");
   mqtt::reload();
@@ -816,197 +826,200 @@ esp_err_t mqtt_settings_post_handler(httpd_req_t *request) {
 }
 
 esp_err_t firmware_update_handler(httpd_req_t *request) {
+#ifdef CONFIG_PANDACORE_OTA
+  pandacore::ota::Policy policy;
+  policy.allow_boot_mismatch = true;
+  const auto receive = [](void *stream, void *dest, size_t count) -> int {
+    return httpd_req_recv(static_cast<httpd_req_t *>(stream), static_cast<char *>(dest), count);
+  };
+  const auto result = pandacore::ota::install_detailed(receive, request, request->content_len, policy);
+  using pandacore::ota::InstallFailure;
+  switch (result.failure) {
+    case InstallFailure::none: break;
+    case InstallFailure::invalid_size:
+    case InstallFailure::no_target:
+      return send_json(request, "400 Bad Request", "{\"error\":\"invalid_firmware_size\"}");
+    case InstallFailure::incomplete_upload:
+      return send_json(request, "400 Bad Request", "{\"error\":\"update_upload_incomplete\"}");
+    case InstallFailure::wrong_project:
+      return send_json(request, "400 Bad Request", "{\"error\":\"not_pandadesk_firmware\"}");
+    case InstallFailure::write:
+      return send_json(request, "500 Internal Server Error", "{\"error\":\"update_write_failed\"}");
+    case InstallFailure::validate:
+      return send_json(request, "400 Bad Request", "{\"error\":\"invalid_firmware_image\"}");
+    case InstallFailure::select:
+      return send_json(request, "500 Internal Server Error", "{\"error\":\"update_select_failed\"}");
+    default:
+      return send_json(request, "500 Internal Server Error", "{\"error\":\"update_begin_failed\"}");
+  }
+#else
   const esp_partition_t *partition = esp_ota_get_next_update_partition(nullptr);
-  if (partition == nullptr || request->content_len == 0 || request->content_len > partition->size) {
+  constexpr size_t kDescriptor = sizeof(esp_image_header_t) + sizeof(esp_image_segment_header_t);
+  constexpr size_t kHeaderSize = kDescriptor + sizeof(esp_app_desc_t);
+  if (!partition || request->content_len < kHeaderSize || request->content_len > partition->size) {
     return send_json(request, "400 Bad Request", "{\"error\":\"invalid_firmware_size\"}");
   }
-  esp_ota_handle_t update_handle = 0;
-  esp_err_t result = esp_ota_begin(partition, request->content_len, &update_handle);
-  if (result != ESP_OK) return send_json(request, "500 Internal Server Error", "{\"error\":\"update_begin_failed\"}");
-
   char chunk[1024];
+  static_assert(kHeaderSize <= sizeof(chunk));
+  const auto receive = [&](size_t count) {
+    size_t total = 0;
+    while (total < count) {
+      const int received = httpd_req_recv(request, chunk + total, count - total);
+      if (received <= 0) return false;
+      total += static_cast<size_t>(received);
+    }
+    return true;
+  };
+  if (!receive(kHeaderSize)) return send_json(request, "400 Bad Request", "{\"error\":\"update_upload_incomplete\"}");
+  esp_app_desc_t description{};
+  std::memcpy(&description, chunk + kDescriptor, sizeof(description));
+  if (static_cast<uint8_t>(chunk[0]) != ESP_IMAGE_HEADER_MAGIC ||
+      description.magic_word != ESP_APP_DESC_MAGIC_WORD ||
+      std::strncmp(description.project_name, esp_app_get_description()->project_name, sizeof(description.project_name)) != 0) {
+    return send_json(request, "400 Bad Request", "{\"error\":\"not_pandadesk_firmware\"}");
+  }
   size_t remaining = request->content_len;
-  while (remaining > 0) {
+  esp_ota_handle_t update_handle = 0;
+  esp_err_t result = esp_ota_begin(partition, remaining, &update_handle);
+  if (result != ESP_OK) return send_json(request, "500 Internal Server Error", "{\"error\":\"update_begin_failed\"}");
+  result = esp_ota_write(update_handle, chunk, kHeaderSize);
+  remaining -= kHeaderSize;
+  while (result == ESP_OK && remaining > 0) {
     const size_t wanted = remaining < sizeof(chunk) ? remaining : sizeof(chunk);
-    const int received = httpd_req_recv(request, chunk, wanted);
-    if (received <= 0) {
+    if (!receive(wanted)) {
       esp_ota_abort(update_handle);
       return send_json(request, "400 Bad Request", "{\"error\":\"update_upload_incomplete\"}");
     }
-    result = esp_ota_write(update_handle, chunk, static_cast<size_t>(received));
-    if (result != ESP_OK) {
-      esp_ota_abort(update_handle);
-      return send_json(request, "500 Internal Server Error", "{\"error\":\"update_write_failed\"}");
-    }
-    remaining -= static_cast<size_t>(received);
+    result = esp_ota_write(update_handle, chunk, wanted);
+    remaining -= wanted;
+  }
+  if (result != ESP_OK) {
+    esp_ota_abort(update_handle);
+    return send_json(request, "500 Internal Server Error", "{\"error\":\"update_write_failed\"}");
   }
   result = esp_ota_end(update_handle);
   if (result != ESP_OK) return send_json(request, "400 Bad Request", "{\"error\":\"invalid_firmware_image\"}");
-  esp_app_desc_t description{};
-  if (esp_ota_get_partition_description(partition, &description) != ESP_OK ||
-      std::strcmp(description.project_name, "pandadesk_firmware") != 0) {
-    return send_json(request, "400 Bad Request", "{\"error\":\"not_pandadesk_firmware\"}");
-  }
   result = esp_ota_set_boot_partition(partition);
   if (result != ESP_OK) return send_json(request, "500 Internal Server Error", "{\"error\":\"update_select_failed\"}");
+#endif
   if (!schedule_restart()) return send_json(request, "500 Internal Server Error", "{\"error\":\"reboot_schedule_failed\",\"installed\":true}");
   return send_json(request, "202 Accepted", "{\"installed\":true,\"rebooting\":true}");
 }
 
-esp_err_t filesystem_update_handler(httpd_req_t *request) {
-  const esp_partition_t *partition = webui_partition();
-  if (partition == nullptr || request->content_len == 0 || request->content_len > partition->size) {
-    return send_json(request, "400 Bad Request", "{\"error\":\"invalid_filesystem_size\"}");
+esp_err_t wifi_scan_handler(httpd_req_t *request) {
+  if (!wifi::captive_portal_url()) return send_json(request, "403 Forbidden", "{\"error\":\"setup_only\"}");
+  if (!wifi::scan_networks()) {
+    return send_json(request, "503 Service Unavailable", "{\"error\":\"scan_busy\"}");
   }
-  esp_err_t result = esp_vfs_littlefs_unregister(kLittlefsPartitionLabel);
-  if (result != ESP_OK) return send_json(request, "500 Internal Server Error", "{\"error\":\"filesystem_unmount_failed\"}");
-  result = esp_partition_erase_range(partition, 0, partition->size);
-  char chunk[1024];
-  size_t offset = 0;
-  while (result == ESP_OK && offset < request->content_len) {
-    const size_t wanted = request->content_len - offset < sizeof(chunk) ? request->content_len - offset : sizeof(chunk);
-    const int received = httpd_req_recv(request, chunk, wanted);
-    if (received <= 0) {
-      result = ESP_FAIL;
+  cJSON *networks = cJSON_CreateArray();
+  wifi_ap_record_t record{};
+  for (int i = 0; networks && i < 20 && esp_wifi_scan_get_ap_record(&record) == ESP_OK; ++i) {
+    if (!record.ssid[0]) continue;
+    cJSON *entry = cJSON_CreateObject();
+    if (!entry || !cJSON_AddStringToObject(entry, "ssid", reinterpret_cast<const char *>(record.ssid)) ||
+        !cJSON_AddNumberToObject(entry, "rssi", record.rssi) ||
+        !cJSON_AddBoolToObject(entry, "locked", record.authmode != WIFI_AUTH_OPEN) ||
+        !cJSON_AddItemToArray(networks, entry)) {
+      cJSON_Delete(entry);
       break;
     }
-    result = esp_partition_write(partition, offset, chunk, static_cast<size_t>(received));
-    offset += static_cast<size_t>(received);
   }
-  const esp_err_t mount_result = mount_webui();
-  FILE *version_file = mount_result == ESP_OK ? std::fopen(kWebUiVersionPath, "r") : nullptr;
-  const bool has_version = version_file != nullptr && std::fgetc(version_file) != EOF;
-  if (version_file != nullptr) std::fclose(version_file);
-  if (result != ESP_OK || offset != request->content_len || mount_result != ESP_OK || !has_version) {
-    return send_json(request, "400 Bad Request", "{\"error\":\"invalid_filesystem_image\"}");
-  }
-  if (!schedule_restart()) return send_json(request, "500 Internal Server Error", "{\"error\":\"reboot_schedule_failed\",\"installed\":true}");
-  return send_json(request, "202 Accepted", "{\"installed\":true,\"rebooting\":true}");
+  esp_wifi_clear_ap_list();
+  char *json = cJSON_PrintUnformatted(networks);
+  cJSON_Delete(networks);
+  if (!json) return send_json(request, "500 Internal Server Error", "{\"error\":\"response_failed\"}");
+  const esp_err_t result = send_json(request, "200 OK", json);
+  cJSON_free(json);
+  return result;
 }
 
-const char *content_type(const char *path) {
-  const char *extension = std::strrchr(path, '.');
-  if (extension == nullptr) return "application/octet-stream";
-  if (std::strcmp(extension, ".html") == 0) return "text/html; charset=utf-8";
-  if (std::strcmp(extension, ".css") == 0) return "text/css; charset=utf-8";
-  if (std::strcmp(extension, ".js") == 0) return "text/javascript; charset=utf-8";
-  if (std::strcmp(extension, ".json") == 0) return "application/json";
-  if (std::strcmp(extension, ".svg") == 0) return "image/svg+xml";
-  if (std::strcmp(extension, ".png") == 0) return "image/png";
-  if (std::strcmp(extension, ".jpg") == 0 || std::strcmp(extension, ".jpeg") == 0) return "image/jpeg";
-  if (std::strcmp(extension, ".ico") == 0) return "image/x-icon";
-  if (std::strcmp(extension, ".woff2") == 0) return "font/woff2";
-  return "application/octet-stream";
-}
-
-bool safe_asset_path(const char *path) {
-  if (path[0] != '/' || std::strchr(path, '%') != nullptr || std::strchr(path, '\\') != nullptr) return false;
-  const char *segment = path + 1;
-  for (const char *cursor = segment;; ++cursor) {
-    if (*cursor == '/' || *cursor == '\0') {
-      if (cursor - segment == 2 && segment[0] == '.' && segment[1] == '.') return false;
-      if (*cursor == '\0') return true;
-      segment = cursor + 1;
-    } else if (static_cast<unsigned char>(*cursor) < 0x20) {
-      return false;
-    }
-  }
-}
-
-bool stream_file(httpd_req_t *request, const char *path) {
-  FILE *file = std::fopen(path, "rb");
-  if (file == nullptr) return false;
-  httpd_resp_set_type(request, content_type(path));
-  httpd_resp_set_hdr(request, "Cache-Control", "no-cache");
-
-  char chunk[1024];
-  size_t count;
-  while ((count = std::fread(chunk, 1, sizeof(chunk), file)) > 0) {
-    if (httpd_resp_send_chunk(request, chunk, count) != ESP_OK) {
-      std::fclose(file);
-      return true;
-    }
-  }
-  const bool read_failed = std::ferror(file) != 0;
-  std::fclose(file);
-  if (read_failed) return true;
-  httpd_resp_send_chunk(request, nullptr, 0);
-  return true;
+bool portal_host(httpd_req_t *request, const char *portal) {
+  char host[64]{};
+  if (httpd_req_get_hdr_value_str(request, "Host", host, sizeof(host)) != ESP_OK) return false;
+  const std::string_view url(portal);
+  const auto address = url.substr(7, url.size() - 8);  // http://<AP IPv4>/
+  return std::string_view(host, std::strcspn(host, ":")) == address;
 }
 
 esp_err_t webui_handler(httpd_req_t *request) {
-  char uri[kMaxUriLength + 1]{};
-  const size_t uri_length = ::strnlen(request->uri, sizeof(uri));
-  if (uri_length >= sizeof(uri)) return httpd_resp_send_err(request, HTTPD_414_URI_TOO_LONG, "URI too long");
-  std::memcpy(uri, request->uri, uri_length);
-  if (char *query = std::strchr(uri, '?')) *query = '\0';
-  if (uri[0] == '\0') std::strcpy(uri, "/");
-  if (!safe_asset_path(uri)) return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Invalid path");
-  if (std::strcmp(uri, "/") == 0) std::strcpy(uri, "/index.html");
-
-  char path[sizeof(kWebUiRoot) + sizeof(uri)];
-  std::snprintf(path, sizeof(path), "%s%s", kWebUiRoot, uri);
-  if (std::strncmp(uri, "/api/", 5) != 0 && stream_file(request, path)) return ESP_OK;
-
-  if (std::strcmp(uri, "/index.html") != 0 && std::strncmp(uri, "/api/", 5) != 0) {
-    if (const char *portal_url = wifi::captive_portal_url()) {
+  const std::string_view path(request->uri, std::strcspn(request->uri, "?"));
+  if (path.substr(0, 5) == "/api/") return httpd_resp_send_err(request, HTTPD_404_NOT_FOUND, "Unknown API route");
+  const char *portal = wifi::captive_portal_url();
+  httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+  httpd_resp_set_hdr(request, "X-Frame-Options", "DENY");
+  httpd_resp_set_hdr(request, "Referrer-Policy", "no-referrer");
+  httpd_resp_set_type(request, "text/html; charset=utf-8");
+  if (portal && (!portal_host(request, portal) ||
+                 (path != "/" && path != "/index.html" && path != "/favicon.svg"))) {
+    char body[192];
+    std::snprintf(body, sizeof(body), "<meta http-equiv='refresh' content='0;url=%s'>"
+                  "<a href='%s'>Open PandaDesk setup</a>", portal, portal);
+    // Apple captive assistants look for a successful HTML response.
+    if (path != "/hotspot-detect.html" && path != "/library/test/success.html") {
       httpd_resp_set_status(request, "302 Found");
-      httpd_resp_set_hdr(request, "Location", portal_url);
-      httpd_resp_set_hdr(request, "Cache-Control", "no-store");
-      httpd_resp_set_type(request, "text/html; charset=utf-8");
-      // iOS needs a nonempty response to recognize the captive portal.
-      return httpd_resp_sendstr(request, "<html><body>Open PandaDesk setup</body></html>");
+      httpd_resp_set_hdr(request, "Location", portal);
     }
-    std::snprintf(path, sizeof(path), "%s/index.html", kWebUiRoot);
-    if (stream_file(request, path)) return ESP_OK;
+    return httpd_resp_sendstr(request, body);
   }
-  return httpd_resp_send_err(request, HTTPD_404_NOT_FOUND, "PandaDesk web files missing");
+#ifdef CONFIG_PANDACORE_WEB_ASSETS
+  const char *asset_path = path == "/favicon.svg" ? "/favicon.svg" : (portal ? "/portal.html" : "/index.html");
+  const auto *asset = pandacore::web::find(asset_path);
+  if (!asset) return httpd_resp_send_err(request, HTTPD_404_NOT_FOUND, "Missing web asset");
+  httpd_resp_set_hdr(request, "Content-Encoding", "gzip");
+  httpd_resp_set_type(request, asset->mime);
+  return httpd_resp_send(request, reinterpret_cast<const char *>(asset->gzip), asset->size);
+#else
+  httpd_resp_set_hdr(request, "Content-Encoding", "gzip");
+  if (path == "/favicon.svg") {
+    httpd_resp_set_type(request, "image/svg+xml");
+    return httpd_resp_send(request, reinterpret_cast<const char *>(kFavicon), sizeof(kFavicon));
+  }
+  return httpd_resp_send(request, reinterpret_cast<const char *>(portal ? kPortal : kIndex),
+                         portal ? sizeof(kPortal) : sizeof(kIndex));
+#endif
 }
 
-httpd_uri_t state_uri = {.uri = "/api/v1/state", .method = HTTP_GET, .handler = state_handler, .user_ctx = nullptr};
-httpd_uri_t logs_uri = {.uri = "/api/v1/logs", .method = HTTP_GET, .handler = logs_handler, .user_ctx = nullptr};
-httpd_uri_t info_uri = {.uri = "/api/v1/info", .method = HTTP_GET, .handler = info_handler, .user_ctx = nullptr};
-httpd_uri_t capabilities_uri = {.uri = "/api/v1/capabilities", .method = HTTP_GET, .handler = capabilities_handler, .user_ctx = nullptr};
-httpd_uri_t move_uri = {.uri = "/api/v1/commands/move", .method = HTTP_POST, .handler = move_handler, .user_ctx = nullptr};
-httpd_uri_t target_height_uri = {.uri = "/api/v1/commands/height", .method = HTTP_POST, .handler = target_height_handler, .user_ctx = nullptr};
-httpd_uri_t child_lock_uri = {.uri = "/api/v1/commands/child-lock", .method = HTTP_POST, .handler = child_lock_handler, .user_ctx = nullptr};
-httpd_uri_t preset_uri = {.uri = "/api/v1/commands/preset", .method = HTTP_POST, .handler = preset_handler, .user_ctx = nullptr};
-httpd_uri_t wifi_settings_get_uri = {.uri = "/api/v1/settings/wifi", .method = HTTP_GET, .handler = wifi_settings_get_handler, .user_ctx = nullptr};
-httpd_uri_t wifi_settings_post_uri = {.uri = "/api/v1/settings/wifi", .method = HTTP_POST, .handler = wifi_settings_post_handler, .user_ctx = nullptr};
-httpd_uri_t device_settings_get_uri = {.uri = "/api/v1/settings/device", .method = HTTP_GET, .handler = device_settings_get_handler, .user_ctx = nullptr};
-httpd_uri_t device_settings_post_uri = {.uri = "/api/v1/settings/device", .method = HTTP_POST, .handler = device_settings_post_handler, .user_ctx = nullptr};
-httpd_uri_t mqtt_settings_get_uri = {.uri = "/api/v1/settings/mqtt", .method = HTTP_GET, .handler = mqtt_settings_get_handler, .user_ctx = nullptr};
-httpd_uri_t mqtt_settings_post_uri = {.uri = "/api/v1/settings/mqtt", .method = HTTP_POST, .handler = mqtt_settings_post_handler, .user_ctx = nullptr};
-httpd_uri_t device_reset_uri = {.uri = "/api/v1/device/reset", .method = HTTP_POST, .handler = device_reset_handler, .user_ctx = nullptr};
-httpd_uri_t device_restart_uri = {.uri = "/api/v1/device/restart", .method = HTTP_POST, .handler = device_restart_handler, .user_ctx = nullptr};
-httpd_uri_t firmware_update_uri = {.uri = "/api/v1/update/firmware", .method = HTTP_POST, .handler = firmware_update_handler, .user_ctx = nullptr};
-httpd_uri_t filesystem_update_uri = {.uri = "/api/v1/update/filesystem", .method = HTTP_POST, .handler = filesystem_update_handler, .user_ctx = nullptr};
-httpd_uri_t webui_uri = {.uri = "/*", .method = HTTP_GET, .handler = webui_handler, .user_ctx = nullptr};
+struct Route {
+  const char *path;
+  httpd_method_t method;
+  esp_err_t (*handler)(httpd_req_t *);
+};
+
+Route routes[] = {
+    {"/api/v1/state", HTTP_GET, state_handler},
+    {"/api/v1/logs", HTTP_GET, logs_handler},
+    {"/api/v1/info", HTTP_GET, info_handler},
+    {"/api/v1/capabilities", HTTP_GET, capabilities_handler},
+    {"/api/v1/commands/move", HTTP_POST, move_handler},
+    {"/api/v1/commands/height", HTTP_POST, target_height_handler},
+    {"/api/v1/commands/child-lock", HTTP_POST, child_lock_handler},
+    {"/api/v1/commands/preset", HTTP_POST, preset_handler},
+    {"/api/v1/settings/wifi", HTTP_GET, wifi_settings_get_handler},
+    {"/api/v1/settings/wifi", HTTP_POST, wifi_settings_post_handler},
+    {"/api/v1/settings/device", HTTP_GET, device_settings_get_handler},
+    {"/api/v1/settings/device", HTTP_POST, device_settings_post_handler},
+    {"/api/v1/settings/mqtt", HTTP_GET, mqtt_settings_get_handler},
+    {"/api/v1/settings/mqtt", HTTP_POST, mqtt_settings_post_handler},
+    {"/api/v1/device/reset", HTTP_POST, device_reset_handler},
+    {"/api/v1/device/restart", HTTP_POST, device_restart_handler},
+    {"/api/v1/update/firmware", HTTP_POST, firmware_update_handler},
+    {"/api/v1/settings/wifi/scan", HTTP_GET, wifi_scan_handler},
+    {"/*", HTTP_GET, webui_handler},
+};
+
+esp_err_t dispatch(httpd_req_t *request) {
+  const auto handler = static_cast<Route *>(request->user_ctx)->handler;
+  const char *portal = wifi::captive_portal_url();
+  if (portal && handler != webui_handler &&
+      ((handler != wifi_settings_post_handler && handler != wifi_scan_handler) || !portal_host(request, portal))) {
+    return send_json(request, "403 Forbidden", "{\"error\":\"setup_in_progress\"}");
+  }
+  return handler(request);
+}
 }  // namespace
 
 bool schedule_restart() {
   return xTaskCreate(reboot_task, "pandadesk_reboot", 2048, nullptr, 5, nullptr) == pdPASS;
-}
-
-esp_err_t mount_webui() {
-  const esp_partition_t *partition = webui_partition();
-  if (partition == nullptr) {
-    ESP_LOGE(kTag, "Web UI data/littlefs partition '%s' not found", kLittlefsPartitionLabel);
-    return ESP_ERR_NOT_FOUND;
-  }
-  esp_vfs_littlefs_conf_t config{};
-  config.base_path = kWebUiRoot;
-  config.partition_label = kLittlefsPartitionLabel;
-  config.format_if_mount_failed = false;
-  const esp_err_t result = esp_vfs_littlefs_register(&config);
-  if (result != ESP_OK) {
-    ESP_LOGE(kTag, "Could not mount web UI partition '%s' at 0x%08" PRIx32 ": %s",
-             partition->label, partition->address, esp_err_to_name(result));
-    return result;
-  }
-  ESP_LOGI(kTag, "Web UI mounted at %s from '%s': offset=0x%08" PRIx32 ", size=0x%08" PRIx32,
-           kWebUiRoot, partition->label, partition->address, partition->size);
-  return ESP_OK;
 }
 
 void start() {
@@ -1014,36 +1027,39 @@ void start() {
   httpd_config_t config = HTTPD_DEFAULT_CONFIG();
   config.lru_purge_enable = true;
   config.uri_match_fn = httpd_uri_match_wildcard;
-  config.max_uri_handlers = 19;
+  config.max_uri_handlers = std::size(routes);
+  config.stack_size = 6144;
+#ifdef CONFIG_PANDACORE_HTTP
+  httpd_uri_t uris[std::size(routes)]{};
+  for (size_t i = 0; i < std::size(routes); ++i) {
+    auto &route = routes[i];
+    uris[i] = {.uri = route.path, .method = route.method, .handler = dispatch, .user_ctx = &route};
+  }
+  const char *failed_path = nullptr;
+  if (pandacore::http::start_transport(server, config, uris, std::size(uris), &failed_path) != ESP_OK) {
+    if (failed_path) {
+      ESP_LOGE(kTag, "Could not register %s", failed_path);
+    } else {
+      ESP_LOGE(kTag, "Could not start HTTP server");
+    }
+    return;
+  }
+#else
   if (httpd_start(&server, &config) != ESP_OK) {
     server = nullptr;
     ESP_LOGE(kTag, "Could not start HTTP server");
     return;
   }
-  if (httpd_register_uri_handler(server, &state_uri) != ESP_OK ||
-      httpd_register_uri_handler(server, &logs_uri) != ESP_OK ||
-      httpd_register_uri_handler(server, &info_uri) != ESP_OK ||
-      httpd_register_uri_handler(server, &capabilities_uri) != ESP_OK ||
-      httpd_register_uri_handler(server, &move_uri) != ESP_OK ||
-      httpd_register_uri_handler(server, &target_height_uri) != ESP_OK ||
-      httpd_register_uri_handler(server, &child_lock_uri) != ESP_OK ||
-      httpd_register_uri_handler(server, &preset_uri) != ESP_OK ||
-      httpd_register_uri_handler(server, &wifi_settings_get_uri) != ESP_OK ||
-      httpd_register_uri_handler(server, &wifi_settings_post_uri) != ESP_OK ||
-      httpd_register_uri_handler(server, &device_settings_get_uri) != ESP_OK ||
-      httpd_register_uri_handler(server, &device_settings_post_uri) != ESP_OK ||
-      httpd_register_uri_handler(server, &mqtt_settings_get_uri) != ESP_OK ||
-      httpd_register_uri_handler(server, &mqtt_settings_post_uri) != ESP_OK ||
-      httpd_register_uri_handler(server, &device_reset_uri) != ESP_OK ||
-      httpd_register_uri_handler(server, &device_restart_uri) != ESP_OK ||
-      httpd_register_uri_handler(server, &firmware_update_uri) != ESP_OK ||
-      httpd_register_uri_handler(server, &filesystem_update_uri) != ESP_OK ||
-      httpd_register_uri_handler(server, &webui_uri) != ESP_OK) {
-    ESP_LOGE(kTag, "Could not register REST API routes");
-    httpd_stop(server);
-    server = nullptr;
-    return;
+  for (auto &route : routes) {
+    httpd_uri_t uri{.uri = route.path, .method = route.method, .handler = dispatch, .user_ctx = &route};
+    if (httpd_register_uri_handler(server, &uri) != ESP_OK) {
+      ESP_LOGE(kTag, "Could not register %s", route.path);
+      httpd_stop(server);
+      server = nullptr;
+      return;
+    }
   }
+#endif
   ESP_LOGI(kTag, "REST API listening on port %d", config.server_port);
 }
 }  // namespace pandadesk::api

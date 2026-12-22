@@ -13,7 +13,7 @@
   },
   "upload": {
     "flash_size": "8MB",
-    "maximum_size": 3145728,
+    "maximum_size": 3997696,
     "maximum_ram_size": 327680,
     "speed": 460800
   },
