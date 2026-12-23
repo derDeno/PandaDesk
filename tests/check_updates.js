@@ -5,15 +5,21 @@ const path = require('node:path');
 const vm = require('node:vm');
 const html = fs.readFileSync(path.join(__dirname, '../web/index.html'), 'utf8');
 const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+const sharedRenderer = path.join(__dirname, '../../../PandaCore/library/web/shared/release-notes.js');
+const releaseNotesScript = fs.readFileSync(fs.existsSync(sharedRenderer)
+  ? sharedRenderer : path.join(__dirname, '../web/shared/release-notes.js'), 'utf8');
 const api = 'https://api.github.com/repos/derDeno/PandaDesk/releases/latest';
+const deviceApi = '/api/v1/update/github';
 const releaseUrl = 'https://github.com/derDeno/PandaDesk/releases/tag/v2.1.0';
 const asset = (kind, version) => ({name: `pandadesk-v${version}-${kind}.bin`, state: 'uploaded', size: 1024});
 const release = {tag_name: 'v2.1.0', draft: false, prerelease: false,
   html_url: 'javascript:alert(1)', assets: [asset('full', '2.1.0'), asset('ota', '2.1.0')]};
 
-function page(payload = release) {
+function page(payload = release, deviceRelease = null) {
   const elements = new Map([...html.matchAll(/id="([^"]+)"/g)].map(([, id]) => [`#${id}`, {
-    hidden: true, textContent: '', setAttribute(name, value) { this[name] = value; }
+    hidden: true, textContent: '', setAttribute(name, value) { this[name] = value; },
+    removeAttribute(name) { delete this[name]; },
+    showModal() { this.open = true; }, close() { this.open = false; }
   }]));
   const element = selector => {
     assert(elements.has(selector), `Missing ${selector}`);
@@ -23,12 +29,17 @@ function page(payload = release) {
   let timerId = 0;
   const requests = [];
   const context = vm.createContext({
-    AbortController, document: {querySelector: element, querySelectorAll: () => []},
+    AbortController, AbortSignal, document: {querySelector: element, querySelectorAll: () => []},
     location: {hostname: 'pandadesk.local'},
     setTimeout(callback, delay) { timers.set(++timerId, {callback, delay}); return timerId; },
     clearTimeout(id) { timers.delete(id); },
-    fetch: async (url, options) => { requests.push({url, options}); return {ok: true, json: async () => payload}; }
+    fetch: async (url, options) => {
+      requests.push({url, options});
+      if (url === deviceApi && !deviceRelease) return {ok: false, status: 404};
+      return {ok: true, json: async () => url === deviceApi ? deviceRelease : payload};
+    }
   });
+  vm.runInContext(releaseNotesScript, context);
   vm.runInContext(script.slice(0, script.lastIndexOf('    bindMovementControls();')), context);
   const run = code => vm.runInContext(code, context);
   const state = (firmware = '2.0.0') => {
@@ -59,10 +70,10 @@ function page(payload = release) {
   updates.element('#toast-message').textContent = 'Existing device error';
   await updates.run('checkForUpdates()');
   await updates.run('checkForUpdates()');
-  assert.equal(updates.requests.length, 1, 'Check GitHub only once per page load');
-  assert.equal(updates.requests[0].url, api);
-  assert.equal(updates.requests[0].options.credentials, 'omit');
-  assert.equal(updates.requests[0].options.referrerPolicy, 'no-referrer');
+  assert.deepEqual(updates.requests.map(request => request.url), [deviceApi, api],
+    'Only the legacy build falls back to one browser check');
+  assert.equal(updates.requests[1].options.credentials, 'omit');
+  assert.equal(updates.requests[1].options.referrerPolicy, 'no-referrer');
   assert.equal(updates.timers.size, 0, 'No timeout or periodic timer remains after the check');
   assert.equal(updates.element('#firmware-update').hidden, false);
   assert.equal(updates.element('#firmware-update').href, releaseUrl);
@@ -110,15 +121,61 @@ function page(payload = release) {
   }
   const timeout = page();
   timeout.state();
-  timeout.context.fetch = (url, options) => new Promise((resolve, reject) => {
-    options.signal.addEventListener('abort', () => reject(new Error('Timed out')));
-  });
+  timeout.context.fetch = (url, options) => url === deviceApi
+    ? Promise.resolve({ok: false, status: 404})
+    : new Promise((resolve, reject) => {
+      options.signal.addEventListener('abort', () => reject(new Error('Timed out')));
+    });
   const checking = timeout.run('checkForUpdates()');
+  await new Promise(setImmediate);
   const timer = [...timeout.timers.values()][0];
   assert.equal(timer.delay, 8000);
   timer.callback();
   await checking;
   assert.equal(timeout.element('#updates-toast').hidden, true);
   assert.equal(timeout.timers.size, 0);
-  console.log('Update checks passed: numeric versions, matching firmware asset, badges/toast, one request per load, response races, missing/partial assets, trusted links, offline/rate limits and timeouts.');
+
+  const directOffer = {state: 'available', tag: 'v3.0.0', notes: [
+    '## Änderungen', '', '- **Fixed** `device`', '- https://github.com/derDeno/PandaDesk/pull/10',
+    '', '<aside>Plain HTML</aside>', '![Screenshot](https://example.com/image.png)'
+  ].join('\n')};
+  for (const reinstall of [false, true]) {
+    const direct = page(release, {...directOffer, reinstall});
+    await direct.run('checkForUpdates()');
+    assert.deepEqual(direct.requests.map(request => request.url), [deviceApi]);
+    assert.equal(direct.element('#github-update').hidden, false);
+    assert.equal(direct.element('#firmware-update').hidden, reinstall);
+    assert.equal(direct.element('#github-update').textContent, reinstall ? 'Reinstall' : 'Update');
+    direct.run('showReleasePreview()');
+    assert(direct.element('#release-dialog').open);
+    assert.equal(direct.element('#release-install').textContent, reinstall ? 'Reinstall' : 'Update');
+    const notes = direct.element('#release-notes').innerHTML;
+    assert.match(notes, /<h2>Änderungen<\/h2>/);
+    assert.match(notes, /<ul>\s*<li><strong>Fixed<\/strong> <code>device<\/code><\/li>/);
+    assert.match(notes, /href="https:\/\/github\.com\/derDeno\/PandaDesk\/pull\/10" target="_blank" rel="noopener noreferrer"/);
+    assert.match(notes, /&lt;aside&gt;Plain HTML&lt;\/aside&gt;/);
+    assert(!notes.includes('<img'));
+    assert.equal(direct.element('#release-no-notes').hidden, true);
+    assert.equal(direct.requests.length, 1, 'Previewing notes must not start installation');
+
+    direct.context.fetch = async (url, options) => {
+      direct.requests.push({url, options});
+      return {ok: true, json: async () => ({state: options.method === 'POST' ? 'installing' : 'staged'})};
+    };
+    const installing = direct.run('installGithubRelease()');
+    await new Promise(setImmediate);
+    const [pollId, poll] = [...direct.timers.entries()][0];
+    direct.timers.delete(pollId);
+    poll.callback();
+    await installing;
+    assert.deepEqual(direct.requests.slice(1).map(request => request.url), [
+      deviceApi, deviceApi, '/api/v1/device/restart'
+    ]);
+    assert.equal(direct.requests[1].options.body, directOffer.tag);
+    assert.equal(direct.requests[1].options.headers['Content-Type'], 'application/octet-stream');
+    assert.equal(direct.element('#install-progress').value, 100);
+    assert.match(direct.element('#update-message').textContent, /installed successfully/);
+  }
+  assert(!html.includes('v2.x.x-ota'));
+  console.log('Update checks passed: legacy release notices, GitHub previews, update and reinstall, polling, restart and timeouts.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

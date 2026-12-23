@@ -46,6 +46,9 @@
 #ifdef CONFIG_PANDACORE_HTTP
 #include "pandacore/http.hpp"
 #endif
+#ifdef PANDADESK_GITHUB_OTA
+#include "github_ota_http.hpp"
+#endif
 
 namespace pandadesk::api {
 namespace {
@@ -75,6 +78,9 @@ constexpr uint8_t kI18n[] = {
 };
 constexpr uint8_t kDeskI18n[] = {
 #include "../.pio/desk-i18n.inc"
+};
+constexpr uint8_t kReleaseNotes[] = {
+#include "../.pio/release-notes.inc"
 };
 #endif
 httpd_handle_t server = nullptr;
@@ -831,7 +837,33 @@ esp_err_t mqtt_settings_post_handler(httpd_req_t *request) {
   return send_json(request, "200 OK", "{\"saved\":true,\"restarting\":true}");
 }
 
+#ifdef PANDADESK_GITHUB_OTA
+pandacore::github_ota::HttpUpdates github_updates({"derDeno/PandaDesk", "pandadesk"}, [] {
+  pandacore::ota::Policy policy;
+  policy.allow_boot_mismatch = true;
+  return policy;
+}());
+
+esp_err_t github_update_status_handler(httpd_req_t *request) {
+  return github_updates.status(request);
+}
+
+esp_err_t github_update_install_handler(httpd_req_t *request) {
+  char type[sizeof("application/octet-stream")];
+  if (httpd_req_get_hdr_value_str(request, "Content-Type", type, sizeof(type)) != ESP_OK ||
+      std::strcmp(type, "application/octet-stream") != 0) {
+    return send_json(request, "415 Unsupported Media Type", "{\"error\":\"invalid_content_type\"}");
+  }
+  return github_updates.install(request);
+}
+#endif
+
 esp_err_t firmware_update_handler(httpd_req_t *request) {
+#ifdef PANDADESK_GITHUB_OTA
+  if (github_updates.installing()) {
+    return send_json(request, "409 Conflict", "{\"error\":\"update_in_progress\"}");
+  }
+#endif
 #ifdef CONFIG_PANDACORE_OTA
   pandacore::ota::Policy policy;
   policy.allow_boot_mismatch = true;
@@ -952,6 +984,7 @@ esp_err_t webui_handler(httpd_req_t *request) {
   if (path.substr(0, 5) == "/api/") return httpd_resp_send_err(request, HTTPD_404_NOT_FOUND, "Unknown API route");
   const char *portal = wifi::captive_portal_url();
   const bool language_asset = path == "/shared/i18n.js" || path == "/desk-i18n.js";
+  const bool release_notes_asset = path == "/shared/release-notes.js";
   httpd_resp_set_hdr(request, "Cache-Control", "no-store");
   httpd_resp_set_hdr(request, "X-Frame-Options", "DENY");
   httpd_resp_set_hdr(request, "Referrer-Policy", "no-referrer");
@@ -969,7 +1002,8 @@ esp_err_t webui_handler(httpd_req_t *request) {
     return httpd_resp_sendstr(request, body);
   }
 #ifdef CONFIG_PANDACORE_WEB_ASSETS
-  const char *asset_path = language_asset ? (path == "/shared/i18n.js" ? "/shared/i18n.js" : "/desk-i18n.js")
+  const char *asset_path = release_notes_asset ? "/shared/release-notes.js"
+      : language_asset ? (path == "/shared/i18n.js" ? "/shared/i18n.js" : "/desk-i18n.js")
       : path == "/favicon.svg" ? "/favicon.svg" : (portal ? "/portal.html" : "/index.html");
   const auto *asset = pandacore::web::find(asset_path);
   if (!asset) return httpd_resp_send_err(request, HTTPD_404_NOT_FOUND, "Missing web asset");
@@ -978,6 +1012,10 @@ esp_err_t webui_handler(httpd_req_t *request) {
   return httpd_resp_send(request, reinterpret_cast<const char *>(asset->gzip), asset->size);
 #else
   httpd_resp_set_hdr(request, "Content-Encoding", "gzip");
+  if (release_notes_asset) {
+    httpd_resp_set_type(request, "text/javascript; charset=utf-8");
+    return httpd_resp_send(request, reinterpret_cast<const char *>(kReleaseNotes), sizeof(kReleaseNotes));
+  }
   if (language_asset) {
     httpd_resp_set_type(request, "text/javascript; charset=utf-8");
     const bool shared = path == "/shared/i18n.js";
@@ -1017,6 +1055,10 @@ Route routes[] = {
     {"/api/v1/device/reset", HTTP_POST, device_reset_handler},
     {"/api/v1/device/restart", HTTP_POST, device_restart_handler},
     {"/api/v1/update/firmware", HTTP_POST, firmware_update_handler},
+#ifdef PANDADESK_GITHUB_OTA
+    {"/api/v1/update/github", HTTP_GET, github_update_status_handler},
+    {"/api/v1/update/github", HTTP_POST, github_update_install_handler},
+#endif
     {"/api/v1/settings/wifi/scan", HTTP_GET, wifi_scan_handler},
     {"/*", HTTP_GET, webui_handler},
 };

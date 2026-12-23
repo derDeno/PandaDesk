@@ -17,16 +17,15 @@
     #networks button{display:flex;justify-content:space-between;text-align:left;overflow-wrap:anywhere;gap:8px;margin-top:6px}
     small{white-space:nowrap;color:#bbb;font-weight:400}#status{margin:12px 0 0}#status:empty{display:none}
     :focus-visible{outline:2px solid #8ccaff;outline-offset:2px}a{color:inherit}
-    .language-picker{display:flex;align-items:center;gap:6px;margin:0 0 0 auto;font-size:.8rem;font-weight:400}
-    #language{max-width:100%;padding:6px;border:1px solid #737373;border-radius:7px;background:#202020;color:inherit;font:inherit}
+    #language{max-width:100%;padding:6px;margin-left:auto;border:1px solid #737373;border-radius:7px;background:#202020;color:inherit;font:inherit;font-size:.8rem;font-weight:400}
     @media(max-width:360px){header{flex-wrap:wrap}}
   </style>
 </head>
 <body>
   <header><img src="/favicon.svg" alt="" width="40" height="40">PandaDesk
-    <label class="language-picker"><span data-i18n>Language</span><select id="language" disabled>
+    <select id="language" aria-label="Language" data-i18n-aria-label disabled>
       <option value="en" lang="en">English</option><option value="de" lang="de">Deutsch</option>
-    </select></label>
+    </select>
   </header>
   <main>
     <h1 data-i18n>Wi-Fi setup</h1>
