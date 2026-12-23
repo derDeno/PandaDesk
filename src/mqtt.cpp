@@ -6,8 +6,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <initializer_list>
+#include <utility>
 
 #include "cJSON.h"
+#include "esp_app_desc.h"
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_timer.h"
@@ -17,6 +19,7 @@
 #include "mqtt_client.h"
 #include "pandadesk/settings.hpp"
 #include "sdkconfig.h"
+#include "pandacore/discovery.hpp"
 #include "pandadesk/api.hpp"
 #include "pandadesk/jiecang_transport.hpp"
 #include "pandadesk/loctek_transport.hpp"
@@ -25,8 +28,11 @@
 #ifdef CONFIG_PANDACORE_MQTT
 #include "pandacore/mqtt.hpp"
 #endif
-#ifdef CONFIG_PANDACORE_DISCOVERY
-#include "pandacore/discovery.hpp"
+#ifdef CONFIG_PANDACORE_PCB_IDENTITY
+#include "pandacore/pcb_identity.hpp"
+#endif
+#if defined(CONFIG_PANDACORE_DISCOVERY) && defined(CONFIG_PANDACORE_GITHUB_OTA) && defined(CONFIG_PANDACORE_HTTP)
+#define PANDADESK_MQTT_FIRMWARE_UPDATE
 #endif
 
 namespace pandadesk::mqtt {
@@ -51,6 +57,14 @@ char gDeviceId[13]{};
 char gStateTopic[48]{};
 char gAvailabilityTopic[48]{};
 char gCommandTopic[48]{};
+#ifdef PANDADESK_MQTT_FIRMWARE_UPDATE
+char gFirmwareTopic[48]{};
+#endif
+
+struct Discovery {
+  esp_mqtt_client_handle_t client;
+  pandacore::discovery::DeviceInfo device;
+};
 
 struct Settings {
   bool enabled = false;
@@ -140,25 +154,37 @@ int publish(esp_mqtt_client_handle_t client, const char *topic, const char *payl
 #endif
 }
 
+void set_unique_id(char (&unique_id)[64], const char *entity_id) {
+  std::snprintf(unique_id, sizeof(unique_id), "pandadesk_%s_%s", gDeviceId, entity_id);
+}
+
 void add_common_config(cJSON *config, const char *entity_name, const char *entity_id) {
   char unique_id[64];
-  std::snprintf(unique_id, sizeof(unique_id), "pandadesk_%s_%s", gDeviceId, entity_id);
+  set_unique_id(unique_id, entity_id);
   cJSON_AddStringToObject(config, "name", entity_name);
   cJSON_AddStringToObject(config, "unique_id", unique_id);
   cJSON_AddStringToObject(config, "state_topic", gStateTopic);
   cJSON_AddStringToObject(config, "availability_topic", gAvailabilityTopic);
   cJSON_AddStringToObject(config, "payload_available", "online");
   cJSON_AddStringToObject(config, "payload_not_available", "offline");
+}
+
+void add_device_info(cJSON *config, const pandacore::discovery::DeviceInfo &info) {
   cJSON *device = cJSON_AddObjectToObject(config, "device");
   cJSON *ids = cJSON_AddArrayToObject(device, "identifiers");
   cJSON_AddItemToArray(ids, cJSON_CreateString(gDeviceId));
   cJSON_AddStringToObject(device, "name", wifi::dhcp_hostname());
-  cJSON_AddStringToObject(device, "manufacturer", "DNO Labs");
-  cJSON_AddStringToObject(device, "model", "PandaDesk Controller");
-  cJSON_AddStringToObject(device, "sw_version", "firmware");
+  cJSON_AddStringToObject(device, "manufacturer", info.manufacturer.data());
+  cJSON_AddStringToObject(device, "model", info.model.data());
+  cJSON_AddStringToObject(device, "sw_version", info.sw_version.data());
+  if (!info.serial_number.empty()) cJSON_AddStringToObject(device, "serial_number", info.serial_number.data());
+  if (!info.hw_version.empty()) cJSON_AddStringToObject(device, "hw_version", info.hw_version.data());
+  if (!info.configuration_url.empty()) {
+    cJSON_AddStringToObject(device, "configuration_url", info.configuration_url.data());
+  }
 }
 
-void publish_discovery_config(esp_mqtt_client_handle_t client, const char *component,
+void publish_discovery_config(const Discovery &discovery, const char *component,
                               const char *entity_id, cJSON *config) {
 #ifdef CONFIG_PANDACORE_DISCOVERY
   const auto path = pandacore::discovery::config_topic(component, gDeviceId, entity_id, kDiscoveryPrefix);
@@ -171,11 +197,12 @@ void publish_discovery_config(esp_mqtt_client_handle_t client, const char *compo
   char topic[112];
   std::snprintf(topic, sizeof(topic), "%s/%s/%s/%s/config", kDiscoveryPrefix, component, gDeviceId, entity_id);
 #endif
+  if (config != nullptr) add_device_info(config, discovery.device);
   char *payload = config == nullptr ? nullptr : cJSON_PrintUnformatted(config);
   if (config == nullptr) {
-    publish(client, topic, "");
+    publish(discovery.client, topic, "");
   } else if (payload != nullptr) {
-    publish(client, topic, payload);
+    publish(discovery.client, topic, payload);
   }
   cJSON_free(payload);
   cJSON_Delete(config);
@@ -230,7 +257,7 @@ void publish_state(esp_mqtt_client_handle_t client) {
   }
 }
 
-void publish_sensor_config(esp_mqtt_client_handle_t client, const char *entity_id, const char *name,
+void publish_sensor_config(const Discovery &discovery, const char *entity_id, const char *name,
                            const char *value_template, const char *unit = nullptr,
                            const char *device_class = nullptr) {
   cJSON *config = cJSON_CreateObject();
@@ -239,23 +266,23 @@ void publish_sensor_config(esp_mqtt_client_handle_t client, const char *entity_i
   if (unit != nullptr) cJSON_AddStringToObject(config, "unit_of_measurement", unit);
   if (device_class != nullptr) cJSON_AddStringToObject(config, "device_class", device_class);
   if (std::strcmp(entity_id, "height") == 0) cJSON_AddStringToObject(config, "state_class", "measurement");
-  publish_discovery_config(client, "sensor", entity_id, config);
+  publish_discovery_config(discovery, "sensor", entity_id, config);
 }
 
-void publish_binary_config(esp_mqtt_client_handle_t client, const char *entity_id, const char *name,
+void publish_binary_config(const Discovery &discovery, const char *entity_id, const char *name,
                            const char *value_template) {
   cJSON *config = cJSON_CreateObject();
   add_common_config(config, name, entity_id);
   cJSON_AddStringToObject(config, "value_template", value_template);
   cJSON_AddStringToObject(config, "payload_on", "ON");
   cJSON_AddStringToObject(config, "payload_off", "OFF");
-  publish_discovery_config(client, "binary_sensor", entity_id, config);
+  publish_discovery_config(discovery, "binary_sensor", entity_id, config);
 }
 
-void publish_button_config(esp_mqtt_client_handle_t client, const char *entity_id, const char *name,
+void publish_button_config(const Discovery &discovery, const char *entity_id, const char *name,
                            bool supported) {
   if (!supported) {
-    publish_discovery_config(client, "button", entity_id, nullptr);
+    publish_discovery_config(discovery, "button", entity_id, nullptr);
     return;
   }
   char command_topic[64];
@@ -270,17 +297,17 @@ void publish_button_config(esp_mqtt_client_handle_t client, const char *entity_i
     cJSON_AddStringToObject(config, "device_class", "restart");
     cJSON_AddStringToObject(config, "entity_category", "config");
   }
-  publish_discovery_config(client, "button", entity_id, config);
+  publish_discovery_config(discovery, "button", entity_id, config);
 }
 
-void publish_target_config(esp_mqtt_client_handle_t client, bool supported) {
+void publish_target_config(const Discovery &discovery, bool supported) {
   if (!supported) {
-    publish_discovery_config(client, "number", "target_height", nullptr);
+    publish_discovery_config(discovery, "number", "target_height", nullptr);
     return;
   }
   uint16_t minimum = 0, maximum = 0;
   if (!load_height_limits(&minimum, &maximum)) {
-    publish_discovery_config(client, "number", "target_height", nullptr);
+    publish_discovery_config(discovery, "number", "target_height", nullptr);
     return;
   }
   char command_topic[64];
@@ -294,10 +321,10 @@ void publish_target_config(esp_mqtt_client_handle_t client, bool supported) {
   cJSON_AddNumberToObject(config, "step", 0.1);
   cJSON_AddStringToObject(config, "unit_of_measurement", "cm");
   cJSON_AddStringToObject(config, "mode", "slider");
-  publish_discovery_config(client, "number", "target_height", config);
+  publish_discovery_config(discovery, "number", "target_height", config);
 }
 
-void publish_setting_config(esp_mqtt_client_handle_t client, const char *id, const char *name,
+void publish_setting_config(const Discovery &discovery, const char *id, const char *name,
                             const char *value_template, double minimum, double maximum,
                             double step, const char *unit) {
   char topic[64];
@@ -312,12 +339,12 @@ void publish_setting_config(esp_mqtt_client_handle_t client, const char *id, con
   cJSON_AddStringToObject(config, "unit_of_measurement", unit);
   cJSON_AddStringToObject(config, "mode", "box");
   cJSON_AddStringToObject(config, "entity_category", "config");
-  publish_discovery_config(client, "number", id, config);
+  publish_discovery_config(discovery, "number", id, config);
 }
 
-void publish_child_lock_config(esp_mqtt_client_handle_t client) {
+void publish_child_lock_config(const Discovery &discovery) {
   if (!child_lock_supported()) {
-    publish_discovery_config(client, "lock", "child_lock", nullptr);
+    publish_discovery_config(discovery, "lock", "child_lock", nullptr);
     return;
   }
   char topic[64];
@@ -331,45 +358,81 @@ void publish_child_lock_config(esp_mqtt_client_handle_t client) {
                           "{{ 'LOCKED' if value_json.locked == true else ('UNLOCKED' if value_json.locked == false else 'None') }}");
   cJSON_AddBoolToObject(config, "optimistic", false);
   cJSON_AddBoolToObject(config, "retain", false);
-  publish_discovery_config(client, "lock", "child_lock", config);
+  publish_discovery_config(discovery, "lock", "child_lock", config);
 }
 
-void publish_discovery(esp_mqtt_client_handle_t client) {
-  publish_sensor_config(client, "height", "Desk height", "{{ value_json.height_cm }}", "cm", "distance");
-  publish_sensor_config(client, "profile", "Desk profile", "{{ value_json.profile | default('unconfigured', true) }}");
-  publish_binary_config(client, "ready", "Desk controller ready", "{{ 'ON' if value_json.ready else 'OFF' }}");
-  publish_binary_config(client, "moving", "Desk moving",
+#ifdef PANDADESK_MQTT_FIRMWARE_UPDATE
+void publish_firmware_config(const Discovery &discovery) {
+  char unique_id[64];
+  set_unique_id(unique_id, "firmware");
+  pandacore::discovery::Entity firmware{pandacore::discovery::Domain::update, gDeviceId,
+      wifi::dhcp_hostname(), "firmware", "Firmware update", gFirmwareTopic, gAvailabilityTopic};
+  firmware.unique_id = unique_id;
+  firmware.device = discovery.device;
+  pandacore::discovery::Publication publication;
+  if (pandacore::discovery::make(firmware, publication, kDiscoveryPrefix)) {
+    publish(discovery.client, publication.topic.c_str(), publication.json.c_str());
+  }
+}
+
+void publish_firmware_state(esp_mqtt_client_handle_t client, std::string &last_state) {
+  auto state = api::firmware_update_state();
+  if (state != last_state && publish(client, gFirmwareTopic, state.c_str()) >= 0) {
+    last_state = std::move(state);
+  }
+}
+#endif
+
+void publish_discovery(esp_mqtt_client_handle_t client, const char *station_ip) {
+  char url[sizeof("http://255.255.255.255/")]{};
+  if (*station_ip) std::snprintf(url, sizeof(url), "http://%s/", station_ip);
+  Discovery discovery{client, {}};
+  discovery.device.manufacturer = "DNO Labs";
+  discovery.device.model = "PandaDesk Controller";
+  discovery.device.sw_version = esp_app_get_description()->version;
+  discovery.device.configuration_url = url;
+#ifdef CONFIG_PANDACORE_PCB_IDENTITY
+  discovery.device.serial_number = pandacore::pcb_serial();
+  discovery.device.hw_version = pandacore::pcb_hw();
+#endif
+  publish_sensor_config(discovery, "height", "Desk height", "{{ value_json.height_cm }}", "cm", "distance");
+  publish_sensor_config(discovery, "profile", "Desk profile", "{{ value_json.profile | default('unconfigured', true) }}");
+  publish_binary_config(discovery, "ready", "Desk controller ready", "{{ 'ON' if value_json.ready else 'OFF' }}");
+  publish_binary_config(discovery, "moving", "Desk moving",
                         "{{ 'ON' if value_json.moving == true else ('OFF' if value_json.moving == false else '') }}");
   const bool ready = desk_ready();
-  publish_button_config(client, "up", "Move desk up", ready);
-  publish_button_config(client, "down", "Move desk down", ready);
-  publish_button_config(client, "stop", "Stop desk", ready);
-  publish_target_config(client, target_height_supported());
-  publish_button_config(client, "restart", "Restart", true);
-  publish_setting_config(client, "move_duration_ms", "Movement duration", "{{ value_json.move_duration_ms }}",
+  publish_button_config(discovery, "up", "Move desk up", ready);
+  publish_button_config(discovery, "down", "Move desk down", ready);
+  publish_button_config(discovery, "stop", "Stop desk", ready);
+  publish_target_config(discovery, target_height_supported());
+  publish_button_config(discovery, "restart", "Restart", true);
+  publish_setting_config(discovery, "move_duration_ms", "Movement duration", "{{ value_json.move_duration_ms }}",
                          1, 5000, 1, "ms");
-  publish_setting_config(client, "min_height_cm", "Minimum height", "{{ value_json.min_height_cm }}",
+  publish_setting_config(discovery, "min_height_cm", "Minimum height", "{{ value_json.min_height_cm }}",
                          0, 199.9, 0.1, "cm");
-  publish_setting_config(client, "max_height_cm", "Maximum height", "{{ value_json.max_height_cm }}",
+  publish_setting_config(discovery, "max_height_cm", "Maximum height", "{{ value_json.max_height_cm }}",
                          0.1, 200, 0.1, "cm");
-  publish_child_lock_config(client);
+  publish_child_lock_config(discovery);
   for (uint8_t slot = 1; slot <= 4; ++slot) {
     char id[32], name[32], value_template[64];
     std::snprintf(id, sizeof(id), "preset_%u", slot);
     std::snprintf(name, sizeof(name), "Recall preset %u", slot);
-    publish_button_config(client, id, name, presets_supported());
+    publish_button_config(discovery, id, name, presets_supported());
     std::snprintf(id, sizeof(id), "save_preset_%u", slot);
     std::snprintf(name, sizeof(name), "Save preset %u", slot);
-    publish_button_config(client, id, name, presets_supported());
+    publish_button_config(discovery, id, name, presets_supported());
     std::snprintf(id, sizeof(id), "preset_%u_height", slot);
     if (presets_supported()) {
       std::snprintf(name, sizeof(name), "Preset %u height", slot);
       std::snprintf(value_template, sizeof(value_template), "{{ value_json.presets[%u] }}", slot - 1);
-      publish_sensor_config(client, id, name, value_template, "cm", "distance");
+      publish_sensor_config(discovery, id, name, value_template, "cm", "distance");
     } else {
-      publish_discovery_config(client, "sensor", id, nullptr);
+      publish_discovery_config(discovery, "sensor", id, nullptr);
     }
   }
+#ifdef PANDADESK_MQTT_FIRMWARE_UPDATE
+  publish_firmware_config(discovery);
+#endif
   publish_state(client);
 }
 
@@ -511,14 +574,14 @@ void mqtt_event_handler(void *, esp_event_base_t, int32_t event_id, void *event_
   auto event = static_cast<esp_mqtt_event_handle_t>(event_data);
   if (event == nullptr) return;
   if (event_id == MQTT_EVENT_CONNECTED) {
-    gConnected.store(true);
     publish(event->client, gAvailabilityTopic, "online");
     char topic[64];
     std::snprintf(topic, sizeof(topic), "%s/+", gCommandTopic);
     esp_mqtt_client_subscribe(event->client, topic, 0);
     esp_mqtt_client_subscribe(event->client, kHaStatusTopic, 0);
-    publish_discovery(event->client);
-    ESP_LOGI(kTag, "Connected and announced Home Assistant entities");
+    gConnected.store(true);
+    xEventGroupSetBits(gEvents, kRefresh);
+    ESP_LOGI(kTag, "Connected to MQTT broker");
   } else if (event_id == MQTT_EVENT_DISCONNECTED) {
     gConnected.store(false);
     ESP_LOGW(kTag, "Disconnected from MQTT broker");
@@ -537,6 +600,9 @@ void set_device_id() {
   std::snprintf(gStateTopic, sizeof(gStateTopic), "pandadesk/%s/state", gDeviceId);
   std::snprintf(gAvailabilityTopic, sizeof(gAvailabilityTopic), "pandadesk/%s/availability", gDeviceId);
   std::snprintf(gCommandTopic, sizeof(gCommandTopic), "pandadesk/%s/cmd", gDeviceId);
+#ifdef PANDADESK_MQTT_FIRMWARE_UPDATE
+  std::snprintf(gFirmwareTopic, sizeof(gFirmwareTopic), "pandadesk/%s/update/state", gDeviceId);
+#endif
 }
 
 esp_mqtt_client_handle_t start_broker(const Settings& settings) {
@@ -576,6 +642,10 @@ void mqtt_task(void *) {
     uint32_t last_sequence = UINT32_MAX;
     uint32_t last_state_ms = 0;
     unsigned last_capabilities = UINT32_MAX;
+    char last_station_ip[sizeof(wifi::Status::ip)]{};
+#ifdef PANDADESK_MQTT_FIRMWARE_UPDATE
+    std::string last_firmware_state;
+#endif
     if (client == nullptr) {
       xEventGroupWaitBits(gEvents, kReload, pdTRUE, pdFALSE, pdMS_TO_TICKS(5000));
       continue;
@@ -587,10 +657,20 @@ void mqtt_task(void *) {
       const uint32_t now = static_cast<uint32_t>(esp_timer_get_time() / 1000);
       const unsigned capabilities = (desk_ready() ? 1 : 0) | (target_height_supported() ? 2 : 0) |
                                     (presets_supported() ? 4 : 0) | (child_lock_supported() ? 8 : 0);
-      if (capabilities != last_capabilities || (bits & kRefresh) != 0) {
-        publish_discovery(client);
+      const auto network = wifi::status();
+      const char *station_ip = network.connected ? network.ip : "";
+      if (capabilities != last_capabilities || (bits & kRefresh) != 0 ||
+          std::strcmp(station_ip, last_station_ip) != 0) {
+        publish_discovery(client, station_ip);
         last_capabilities = capabilities;
+        std::snprintf(last_station_ip, sizeof(last_station_ip), "%s", station_ip);
+#ifdef PANDADESK_MQTT_FIRMWARE_UPDATE
+        last_firmware_state.clear();
+#endif
       }
+#ifdef PANDADESK_MQTT_FIRMWARE_UPDATE
+      publish_firmware_state(client, last_firmware_state);
+#endif
       const uint32_t sequence = desk_sequence();
       if (sequence != last_sequence || now - last_state_ms >= 5000) {
         publish_state(client);

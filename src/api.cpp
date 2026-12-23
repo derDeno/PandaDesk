@@ -48,6 +48,9 @@
 #if defined(CONFIG_PANDACORE_GITHUB_OTA) && defined(CONFIG_PANDACORE_HTTP)
 #include "pandacore/github_ota_http.hpp"
 #endif
+#ifdef CONFIG_PANDACORE_DISCOVERY
+#include "pandacore/discovery.hpp"
+#endif
 
 namespace pandadesk::api {
 namespace {
@@ -817,7 +820,8 @@ esp_err_t mqtt_settings_post_handler(httpd_req_t *request) {
 }
 
 #if defined(CONFIG_PANDACORE_GITHUB_OTA) && defined(CONFIG_PANDACORE_HTTP)
-pandacore::github_ota::HttpUpdates github_updates({"derDeno/PandaDesk", "pandadesk"}, [] {
+constexpr pandacore::github_ota::Config kGitHubUpdates{"derDeno/PandaDesk", "pandadesk"};
+pandacore::github_ota::HttpUpdates github_updates(kGitHubUpdates, [] {
   pandacore::ota::Policy policy;
   policy.allow_boot_mismatch = true;
   return policy;
@@ -1042,6 +1046,15 @@ esp_err_t dispatch(httpd_req_t *request) {
   return handler(request);
 }
 }  // namespace
+
+#if defined(CONFIG_PANDACORE_DISCOVERY) && defined(CONFIG_PANDACORE_GITHUB_OTA) && defined(CONFIG_PANDACORE_HTTP)
+std::string firmware_update_state() {
+  static const auto release_url = pandacore::github_ota::releases_url(kGitHubUpdates.repository);
+  const auto status = github_updates.update_status();
+  return pandacore::discovery::firmware_state({esp_app_get_description()->version,
+                                              status.latest_version, release_url, {}, status.installing});
+}
+#endif
 
 bool schedule_restart() {
   return xTaskCreate(reboot_task, "pandadesk_reboot", 2048, nullptr, 5, nullptr) == pdPASS;
