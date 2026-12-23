@@ -1,6 +1,6 @@
 dependencies:
   derdeno/pandacore:
-    component_hash: 0fc18251db9f17629ab60f42b2f43cc8b6310f55f545436aa71f83a837d0c1a2
+    component_hash: 961f424f1376cf3d8be02388c67b292d736113f9b4b41919e144ab65499b25a1
     dependencies:
     - name: idf
       require: private
