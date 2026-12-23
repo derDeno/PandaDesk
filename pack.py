@@ -1,5 +1,4 @@
-"""Embed the UI and package the USB full image and OTA app image."""
-import gzip
+"""Package the USB full image and OTA app image."""
 import json
 from pathlib import Path
 import shutil
@@ -10,37 +9,18 @@ Import("env")
 root = Path(env["PROJECT_DIR"])
 build = Path(env.subst("$BUILD_DIR"))
 version_file = root / "version.txt"
-use_pandacore = env.GetProjectOption("custom_pandacore_assets", "") == "yes"
-for name in ("i18n.js", "release-notes.js"):
-    shared_source = root.parents[1] / "PandaCore/library/web/shared" / name
-    shared_asset = root / "web/shared" / name
-    if shared_source.is_file():
-        source = shared_source.read_text(encoding="utf-8")
-        if not shared_asset.is_file() or shared_asset.read_text(encoding="utf-8") != source:
-            shared_asset.parent.mkdir(parents=True, exist_ok=True)
-            shared_asset.write_text(source, encoding="utf-8", newline="\n")
 core_script = root / "managed_components/derdeno__pandacore/tools/platformio_web.py"
 cache = build / "CMakeCache.txt"
-# CMake embeds the app version. A standalone configure can also prune PandaCore.
-configure_inputs = [version_file, root / "web/assets.txt"]
-if use_pandacore:
-    configure_inputs.append(root / "pandadesk_core/idf_component.yml")
+# Refresh the embedded version, feature defaults and Registry dependency on incremental builds.
+configure_inputs = [
+    version_file, root / "web/assets.txt", root / "src/idf_component.yml",
+    root / "sdkconfig.defaults",
+]
 if cache.exists() and (
-    (use_pandacore and not core_script.is_file())
+    not core_script.is_file()
     or any(path.stat().st_mtime_ns > cache.stat().st_mtime_ns for path in configure_inputs)
 ):
     cache.unlink()
-
-if not use_pandacore:
-    generated = root / ".pio"
-    generated.mkdir(exist_ok=True)
-    for name in (root / "web" / "assets.txt").read_text(encoding="utf-8").splitlines():
-        asset = root / "web" / name
-        data = gzip.compress(asset.read_bytes(), compresslevel=9, mtime=0)
-        header = generated / f"{asset.stem}.inc"
-        contents = "\n".join(",".join(map(str, data[i:i+32])) + "," for i in range(0, len(data), 32))
-        if not header.exists() or header.read_text(encoding="utf-8") != contents:
-            header.write_text(contents, encoding="utf-8")
 
 
 app = build / "firmware.bin"

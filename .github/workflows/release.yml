@@ -29,10 +29,10 @@ jobs:
           firmware_version="$(tr -d '\r\n' < version.txt)"
           [[ "$firmware_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]]
           echo "firmware_version=$firmware_version" >> "$GITHUB_ENV"
+          pio run -e pandadesk-c6
           node tests/check_webui.js
           node tests/check_updates.js
           node tests/check_portal.js
-          pio run -e pandadesk-c6
           python tests/check_firmware.py
           python tests/check_http.py
           python tests/check_wifi_reconnect.py --pandacore

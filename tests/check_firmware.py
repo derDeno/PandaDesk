@@ -6,7 +6,7 @@ import zlib
 
 root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--env", choices=("pandadesk-c6", "pandadesk-c6-pandacore", "pandadesk-c6-legacy"),
+parser.add_argument("--env", choices=("pandadesk-c6", "pandadesk-c6-pandacore"),
                     default="pandadesk-c6")
 build = root / ".pio" / "build" / parser.parse_args().env
 version = (root / "version.txt").read_text(encoding="utf-8").strip()
@@ -46,6 +46,9 @@ while (cursor := app.find(b"\x1f\x8b\x08", cursor)) != -1:
     except zlib.error:
         pass
     cursor += 3
-for name in (root / "web/assets.txt").read_text(encoding="utf-8").splitlines():
-    assert (root / "web" / name).read_bytes() in assets, name
+project_web = root / "web"
+package_web = root / "managed_components/derdeno__pandacore/web"
+for name in (project_web / "assets.txt").read_text(encoding="utf-8").splitlines():
+    asset = package_web / name[1:] if name.startswith("@") else project_web / name
+    assert asset.read_bytes() in assets, name
 print(f"PandaDesk {version}: USB {len(image)} bytes, OTA {len(app)} bytes. Layout and embedded web assets verified.")
