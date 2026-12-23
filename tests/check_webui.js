@@ -352,7 +352,7 @@ assert(!html.includes('id="command-message"'), 'Command feedback uses the shared
     flash_bytes: 8388608, reset_reason: 3, heap_free_bytes: 204800, heap_min_free_bytes: 102400};
   context.info = info;
   run('showSystemInfo(info)');
-  assert.equal(element('#info-target').textContent, 'esp32c6');
+  assert.doesNotMatch(html, /id="info-(target|cores)"/);
   assert.equal(element('#info-revision').textContent, 'v1.0');
   assert.equal(element('#info-cpu').textContent, '160 MHz');
   assert.equal(element('#info-flash').textContent, '8.0 MiB');

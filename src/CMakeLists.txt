@@ -3,3 +3,7 @@ idf_component_register(SRCS "app_main.cpp" "wifi.cpp" "api.cpp" "logs.cpp" "mqtt
 if(PANDADESK_PANDACORE AND CONFIG_PANDACORE_CAPTIVE_DNS)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE PANDADESK_USE_CORE_DNS)
 endif()
+
+if(PANDADESK_PANDACORE)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE PANDADESK_GITHUB_OTA)
+endif()

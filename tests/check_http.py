@@ -72,10 +72,15 @@ struct httpd_uri_t {
 #define ESP_LOGI(...)
 httpd_handle_t server;
 std::vector<httpd_uri_t> registered;
+#ifdef PANDADESK_GITHUB_OTA
+constexpr size_t route_count = 21;
+#else
+constexpr size_t route_count = 19;
+#endif
 bool fail_registration;
 bool httpd_uri_match_wildcard(const char *, const char *, size_t) { return false; }
 int httpd_start(httpd_handle_t *handle, const httpd_config_t *config) {
-  assert(registered.empty() && config->max_uri_handlers == 19);
+  assert(registered.empty() && config->max_uri_handlers == route_count);
   assert(config->server_port == 80 && config->ctrl_port == ESP_HTTPD_DEF_CTRL_PORT);
   assert(config->stack_size == 6144 && config->lru_purge_enable && config->recv_wait_timeout == 5);
   assert(config->uri_match_fn == httpd_uri_match_wildcard);
@@ -150,7 +155,7 @@ bool schedule_restart() {
 }
 const char *host = "example.org", *portal = "http://192.168.4.1/";
 namespace wifi { const char *captive_portal_url() { return portal; } }
-const uint8_t kPortal[]{1}, kIndex[]{2}, kFavicon[]{3}, kI18n[]{4}, kDeskI18n[]{5};
+const uint8_t kPortal[]{1}, kIndex[]{2}, kFavicon[]{3}, kI18n[]{4}, kDeskI18n[]{5}, kReleaseNotes[]{6};
 #ifdef CONFIG_PANDACORE_WEB_ASSETS
 #include "pandacore/web_assets.hpp"
 namespace pandacore::web {
@@ -161,6 +166,7 @@ const Asset *find(const char *path) {
     {"/favicon.svg", "image/svg+xml", kFavicon, sizeof(kFavicon)},
     {"/shared/i18n.js", "text/javascript; charset=utf-8", kI18n, sizeof(kI18n)},
     {"/desk-i18n.js", "text/javascript; charset=utf-8", kDeskI18n, sizeof(kDeskI18n)},
+    {"/shared/release-notes.js", "text/javascript; charset=utf-8", kReleaseNotes, sizeof(kReleaseNotes)},
   };
   for (const auto& asset : assets) {
     if (!strcmp(path, asset.path)) return &asset;
@@ -293,9 +299,9 @@ int main(int argc, char **argv) {
   assert(server == nullptr && registered.empty());
   fail_registration = false;
   start();
-  assert(server && registered.size() == 19);
+  assert(server && registered.size() == route_count);
   start();
-  assert(registered.size() == 19 && !strcmp(registered.back().uri, "/*"));
+  assert(registered.size() == route_count && !strcmp(registered.back().uri, "/*"));
   auto call = [](const char *path, httpd_method_t method) {
     for (const auto& route : registered) {
       if (route.method != method || strcmp(route.uri, path)) continue;
@@ -306,6 +312,10 @@ int main(int argc, char **argv) {
   };
   assert(call("/api/v1/state", HTTP_GET) == 403 && response == R"({"error":"setup_in_progress"})");
   assert(call("/api/v1/settings/wifi", HTTP_POST) == 403);
+#ifdef PANDADESK_GITHUB_OTA
+  assert(call("/api/v1/update/github", HTTP_GET) == 403);
+  assert(call("/api/v1/update/github", HTTP_POST) == 403);
+#endif
   assert(call("/api/v1/settings/wifi/scan", HTTP_GET) == 403);
   host = "192.168.4.1:80";
   assert(call("/api/v1/settings/wifi", HTTP_POST) == 200);
@@ -330,6 +340,7 @@ int main(int argc, char **argv) {
   assert(call("/api/v1/state", HTTP_GET) == 200);
   assert(get("/") == 2 && get("/favicon.svg") == 3 && get("/api/missing") == 404);
   assert(get("/shared/i18n.js") == 4 && get("/desk-i18n.js") == 5);
+  assert(get("/shared/release-notes.js") == 6 && mime == "text/javascript; charset=utf-8" && gzip);
   puts("HTTP checks passed: routes, setup restrictions, request bodies, JSON, WebUI and OTA.");
 }
 """
@@ -340,6 +351,8 @@ with tempfile.TemporaryDirectory(prefix="pandadesk-http-") as directory:
     config = shared = ""
     if args.env != "pandadesk-c6-legacy":
         config = "".join(f"#define CONFIG_PANDACORE_{module} 1\n" for module in ("WEB_ASSETS", "OTA", "HTTP"))
+        config += "#define PANDADESK_GITHUB_OTA 1\n"
+        shared = "struct { bool installing() const { return false; } } github_updates;\n"
         for header in ("esp_app_desc.h", "esp_err.h", "esp_image_format.h", "esp_ota_ops.h", "esp_partition.h",
                        "esp_http_server.h", "sdkconfig.h"):
             (temporary / header).write_text("", encoding="utf-8")
