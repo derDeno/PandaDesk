@@ -6,6 +6,7 @@
 #include "esp_http_client.h"
 #include "esp_ota_ops.h"
 #include "esp_timer.h"
+#include <algorithm>
 #include <cstring>
 #include <memory>
 #include <regex.h>
@@ -90,6 +91,9 @@ struct Response {
         esp_http_client_config_t config{};
         config.url = url.c_str();
         config.user_agent = "PandaCore-OTA";
+        // The signed GitHub redirect can exceed the default TX buffer by itself.
+        // ESP-IDF needs room for the full request line before sending headers.
+        config.buffer_size_tx = static_cast<int>(std::max<std::size_t>(DEFAULT_HTTP_BUF_SIZE, url.size() + 128));
         config.timeout_ms = 5000;
         config.disable_auto_redirect = true;
         config.crt_bundle_attach = esp_crt_bundle_attach;
