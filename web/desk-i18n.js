@@ -53,6 +53,7 @@ const deskGerman = {
   "Refresh": "Aktualisieren",
   "Board & hardware": "Platine und Hardware",
   "Hardware version": "Hardware-Version",
+  "Serial number": "Seriennummer",
   "Configured CPU speed": "Konfigurierter CPU-Takt",
   "Detected flash size": "Erkannte Flash-Größe",
   "Firmware version": "Firmware-Version",

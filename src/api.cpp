@@ -37,6 +37,7 @@
 #include "pandadesk/status_led.hpp"
 #include "pandadesk/wifi.hpp"
 
+#include "pandacore/pcb_identity.hpp"
 #include "pandacore/web_assets.hpp"
 #ifdef CONFIG_PANDACORE_OTA
 #include "pandacore/ota.hpp"
@@ -51,7 +52,6 @@
 namespace pandadesk::api {
 namespace {
 constexpr char kTag[] = "PandaDeskAPI";
-constexpr char kPcbRevision[] = "v1.0";
 constexpr size_t kMaxBodyLength = 512;
 constexpr size_t kMaxRequestIdLength = 64;
 constexpr size_t kMaxSsidLength = 32;
@@ -151,7 +151,8 @@ esp_err_t info_handler(httpd_req_t *request) {
   cJSON *response = cJSON_CreateObject();
   if (response == nullptr ||
       !cJSON_AddStringToObject(response, "target", CONFIG_IDF_TARGET) ||
-      !cJSON_AddStringToObject(response, "pcb_revision", kPcbRevision) ||
+      !cJSON_AddStringToObject(response, "pcb_revision", pandacore::pcb_hw()) ||
+      !cJSON_AddStringToObject(response, "pcb_serial", pandacore::pcb_serial()) ||
       !cJSON_AddNumberToObject(response, "chip_revision", chip.revision) ||
       !cJSON_AddNumberToObject(response, "cpu_cores", chip.cores) ||
       !cJSON_AddNumberToObject(response, "cpu_mhz", CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ) ||

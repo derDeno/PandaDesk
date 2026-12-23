@@ -353,20 +353,22 @@ assert(!html.includes('id="command-message"'), 'Command feedback uses the shared
   assert.equal(timers.size, 0, 'A rejected renewal never schedules another move');
   resetMoves();
   context.fetch = settingsFetch;
-  const info = {target: 'esp32c6', pcb_revision: 'v1.0', cpu_cores: 1, cpu_mhz: 160,
+  const info = {target: 'esp32c6', pcb_revision: '1.2', pcb_serial: 'pd_abcde_0001', cpu_cores: 1, cpu_mhz: 160,
     flash_bytes: 8388608, reset_reason: 3, heap_free_bytes: 204800, heap_min_free_bytes: 102400};
   context.info = info;
   run('showSystemInfo(info)');
   assert.doesNotMatch(html, /id="info-(target|cores)"/);
-  assert.equal(element('#info-revision').textContent, 'v1.0');
+  assert.equal(element('#info-revision').textContent, info.pcb_revision);
+  assert.equal(element('#info-serial').textContent, info.pcb_serial);
   assert.equal(element('#info-cpu').textContent, '160 MHz');
   assert.equal(element('#info-flash').textContent, '8.0 MiB');
   assert.equal(element('#info-reset').textContent, 'Software restart');
   assert.equal(element('#info-heap-free').textContent, '200.0 KiB');
   assert.equal(element('#info-heap-min').textContent, '100.0 KiB');
-  run('showSystemInfo({})');
+  run("showSystemInfo({pcb_revision: '', pcb_serial: ''})");
   assert.equal(element('#info-flash').textContent, '—', 'Missing values are not reported as zero');
   assert.equal(element('#info-revision').textContent, '—');
+  assert.equal(element('#info-serial').textContent, '—');
   assert.equal(element('#info-reset').textContent, 'Unknown');
   const infoCalls = [];
   let finishInfo;
@@ -399,6 +401,7 @@ assert(!html.includes('id="command-message"'), 'Command feedback uses the shared
   assert.match(element('#info-status').textContent, /Try Refresh/);
   assert.equal(element('#info-status').hidden, false, 'Refresh failures remain visible');
   assert.equal(element('#info-revision').textContent, info.pcb_revision, 'Failed refresh preserves previous information');
+  assert.equal(element('#info-serial').textContent, info.pcb_serial);
   assert.equal(element('#info-refresh').disabled, false);
   context.location.hash = '#home';
   run('showPage()');
