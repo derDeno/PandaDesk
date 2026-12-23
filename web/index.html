@@ -29,6 +29,7 @@
     .toast-stack{position:fixed;z-index:1000;top:max(16px,env(safe-area-inset-top));right:max(16px,env(safe-area-inset-right));width:min(440px,calc(100% - 32px));display:grid;gap:10px;pointer-events:none}.toast-stack .alert{position:relative;margin:0;padding-right:56px;box-shadow:0 8px 28px #0006;pointer-events:auto;animation:toast-in .2s ease-out}.toast-close{position:absolute;top:6px;right:6px;display:grid;place-items:center;width:36px;height:36px;padding:0;border:0;border-radius:50%;background:transparent;font-size:1.4rem;line-height:1;cursor:pointer}.toast-close:hover{background:#ffffff1a}.toast-close-icon{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;pointer-events:none}.toast-countdown{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg);pointer-events:none}.toast-countdown[hidden]{display:none}.toast-countdown svg{display:block;width:100%;height:100%}.toast-countdown circle{fill:none;stroke:currentColor;stroke-width:2}.toast-countdown-track{opacity:.2}.toast-countdown-fill{stroke-dasharray:100;stroke-dashoffset:100;stroke-linecap:round}@keyframes toast-in{from{opacity:0;transform:translateX(12px)}to{opacity:1;transform:translateX(0)}}@media(prefers-reduced-motion:reduce){.toast-stack .alert{animation:none}}
     #update-dialog,#restart-dialog,#release-dialog{width:440px}.update-progress-label{display:flex;justify-content:space-between;gap:12px;margin-top:18px}.update-progress-label output{color:#b5b5b5}#update-dialog progress{display:block;width:100%;height:14px;margin-top:8px;accent-color:#f5f5f5}#update-message,#restart-message{margin:18px 0 0}#update-message.error,#restart-message.error{color:#fca5a5}
     #release-notes{max-height:50vh;overflow:auto;overflow-wrap:anywhere}#release-notes pre{white-space:pre-wrap}#release-notes table{border-collapse:collapse}#release-notes :is(th,td){border:1px solid #737373;padding:.3em .5em}
+    .firmware-actions:not([hidden]){display:flex;flex-wrap:wrap;gap:10px;margin-bottom:18px}.firmware-actions button:not(.primary-button):hover:not(:disabled){background:#4a4a4a}
     .info-toolbar{display:flex;justify-content:flex-start;margin-bottom:20px}#info-refresh{display:inline-flex;align-items:center;gap:8px}#info-status:not([hidden]){margin-bottom:20px}.info-grid{display:grid;gap:22px;grid-template-columns:repeat(2,minmax(0,1fr))}.info-grid .status-group{min-width:0;margin:0;padding:0;border:0}.info-grid .details{grid-template-columns:minmax(100px,1fr) minmax(0,1.2fr);font-size:.9rem}@media(max-width:680px){.info-grid{grid-template-columns:1fr}}
     .version-status{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px}.update-badge{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border:1px solid #28794b;border-radius:999px;background:#143b2a;color:#86efac;font-size:.75rem;text-decoration:none;white-space:nowrap}.update-badge[hidden]{display:none}.update-badge .button-icon{width:14px;height:14px}.update-badge:hover{background:#1a4b36;color:#bbf7d0}.update-badge:focus-visible{outline:3px solid #86efac;outline-offset:2px}.alert-success a{color:#86efac}
     .logs-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:14px}.logs-toolbar .check-field{margin-right:auto}#logs-output{height:55vh;min-height:240px;overflow:auto;margin:14px 0 0;padding:14px;border:1px solid #3d3d3d;border-radius:8px;background:#111111;color:#d4d4d4;font:13px/1.5 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere}#logs-output:focus-visible{outline:3px solid #ffffff;outline-offset:2px}.logs-actions{display:flex;align-items:center;gap:12px;margin-left:auto}.logs-badge{display:inline-flex;align-items:center;gap:7px;padding:4px 9px;border:1px solid #525252;border-radius:999px;background:#292929;color:#b5b5b5;font-size:.8rem;white-space:nowrap}.logs-dot{width:7px;height:7px;border-radius:50%;background:currentColor}.logs-badge[data-live="true"]{border-color:#28794b;background:#143b2a;color:#86efac}.logs-badge[data-live="true"] .logs-dot{background:#4ade80;animation:logs-live-pulse 1.5s ease-out infinite}@keyframes logs-live-pulse{0%{box-shadow:0 0 0 0 #4ade8070}100%{box-shadow:0 0 0 6px #4ade8000}}@media(prefers-reduced-motion:reduce){.logs-badge[data-live="true"] .logs-dot{animation:none}}
@@ -322,10 +323,16 @@
           <summary><span data-i18n>Firmware update</span><span class="expand-icon" aria-hidden="true"></span></summary>
           <div class="settings-content">
             <p id="github-update-status" class="muted" role="status" hidden></p>
-            <button id="github-update" type="button" class="primary-button" hidden></button>
-            <p class="muted" data-i18n>Choose an OTA firmware file. Keep the device powered until it restarts.</p>
+            <div id="github-update-actions" class="firmware-actions" hidden>
+              <button id="github-update" type="button" hidden></button>
+              <button id="github-update-check" type="button" data-i18n>Check for updates</button>
+            </div>
             <form id="firmware-form" class="wifi-form">
-              <label class="wifi-field" for="firmware-file"><span data-i18n>OTA file</span><input id="firmware-file" type="file" accept=".bin,application/octet-stream" required></label>
+              <div class="wifi-field">
+                <label for="firmware-file" data-i18n>OTA file</label>
+                <p id="firmware-file-help" class="muted wifi-note" data-i18n>Choose an OTA firmware file. Keep the device powered until it restarts.</p>
+                <input id="firmware-file" type="file" accept=".bin,application/octet-stream" aria-describedby="firmware-file-help" required>
+              </div>
               <button id="firmware-upload" type="submit" data-i18n>Upload and install</button>
             </form>
           </div>
@@ -444,6 +451,7 @@
     let githubRelease = null;
     let selectedRelease = null;
     let updateCheckStarted = false;
+    let updateCheckBusy = false;
     let updateToastShown = false;
 
     function parseVersion(value) {
@@ -509,8 +517,11 @@
     }
 
     const githubUpdatePath = '/api/v1/update/github';
-    async function getGithubUpdate() {
-      const response = await fetch(githubUpdatePath, {cache: 'no-store', signal: AbortSignal.timeout(8000)});
+    async function getGithubUpdate(force = false) {
+      const options = {cache: 'no-store', signal: AbortSignal.timeout(8000)};
+      const response = force
+        ? await fetch(githubUpdatePath + '/check', {...options, method: 'POST', headers: {'Content-Type': 'application/json'}})
+        : await fetch(githubUpdatePath, options);
       if (response.status === 404) return null;
       if (!response.ok) throw new Error('Could not check GitHub for firmware.');
       return response.json();
@@ -541,18 +552,32 @@
         : status[result.state];
       setText('#github-update-status', message || '', {version: githubRelease?.tag.replace(/^v/, '')});
       $('#github-update-status').hidden = !message;
+      $('#github-update-actions').hidden = result.state === 'disabled';
+      $('#github-update-check').disabled = ['checking', 'installing', 'staged'].includes(result.state);
       $('#github-update').hidden = !githubRelease;
       $('#firmware-upload').disabled = updateBusy || result.state === 'installing' || result.state === 'staged';
-      if (githubRelease) setText('#github-update', githubRelease.reinstall ? 'Reinstall' : 'Update');
+      if (githubRelease) {
+        $('#github-update').className = githubRelease.reinstall ? '' : 'primary-button';
+        setText('#github-update', githubRelease.reinstall ? 'Reinstall' : 'Update');
+      }
       showAvailableUpdates();
     }
 
-    async function checkForUpdates() {
-      if (updateCheckStarted) return;
+    async function checkForUpdates(force = false) {
+      if (updateBusy || updateCheckBusy || (!force && updateCheckStarted)) return;
       updateCheckStarted = true;
+      updateCheckBusy = true;
       try {
-        const result = await getGithubUpdate();
-        if (!result) return checkBrowserRelease();
+        if (force) {
+          latestRelease = null;
+          renderGithubUpdate({state: 'checking'});
+        }
+        const result = await getGithubUpdate(force);
+        if (!result && !force) {
+          await checkBrowserRelease();
+          return;
+        }
+        if (!result) throw new Error('Could not check GitHub for firmware.');
         renderGithubUpdate(result);
         if (result.state === 'checking') {
           const checked = await waitForGithubUpdate(result, 'checking', 30000);
@@ -562,6 +587,8 @@
         }
       } catch {
         renderGithubUpdate({state: 'check_failed'});
+      } finally {
+        updateCheckBusy = false;
       }
     }
 
@@ -1520,6 +1547,7 @@
     $('#mqtt-enabled').addEventListener('change', () => setMqttFieldsVisible($('#mqtt-enabled').checked));
     $('#firmware-form').addEventListener('submit', uploadFirmware);
     $('#github-update').addEventListener('click', showReleasePreview);
+    $('#github-update-check').addEventListener('click', () => checkForUpdates(true));
     $('#firmware-update').addEventListener('click', showReleasePreview);
     $('#updates-toast-link').addEventListener('click', showReleasePreview);
     $('#release-install').addEventListener('click', installGithubRelease);

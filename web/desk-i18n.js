@@ -127,6 +127,7 @@ const deskGerman = {
   "Firmware {tag}": "Firmware {tag}",
   "Update": "Update",
   "Reinstall": "Erneut installieren",
+  "Check for updates": "Nach Updates suchen",
   "This release has no notes.": "Für diese Version gibt es keine Versionshinweise.",
   "Checking GitHub for firmware…": "Suche auf GitHub nach Firmware …",
   "The firmware is up to date.": "Die Firmware ist auf dem neuesten Stand.",

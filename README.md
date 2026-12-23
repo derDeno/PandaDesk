@@ -48,7 +48,7 @@ pio run -e pandadesk-c6
 Both firmware files are written to `.pio/build/pandadesk-c6/`. To build and
 install directly over USB, run `pio run -e pandadesk-c6 -t upload`.
 
-The firmware pins `derdeno/pandacore` to `0.10.0` from the ESP Component Registry in `src/idf_component.yml`. The package provides GitHub OTA and shared web assets.
+The firmware pins `derdeno/pandacore` to `0.10.1` from the ESP Component Registry in `src/idf_component.yml`. The package provides GitHub OTA and shared web assets.
 
 ## Integrations
 

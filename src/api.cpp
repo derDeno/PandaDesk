@@ -826,6 +826,15 @@ esp_err_t github_update_status_handler(httpd_req_t *request) {
   return github_updates.status(request);
 }
 
+esp_err_t github_update_check_handler(httpd_req_t *request) {
+  char type[sizeof("application/json")];
+  if (httpd_req_get_hdr_value_str(request, "Content-Type", type, sizeof(type)) != ESP_OK ||
+      std::strcmp(type, "application/json") != 0) {
+    return send_json(request, "415 Unsupported Media Type", "{\"error\":\"invalid_content_type\"}");
+  }
+  return github_updates.status(request, true);
+}
+
 esp_err_t github_update_install_handler(httpd_req_t *request) {
   char type[sizeof("application/octet-stream")];
   if (httpd_req_get_hdr_value_str(request, "Content-Type", type, sizeof(type)) != ESP_OK ||
@@ -1016,6 +1025,7 @@ Route routes[] = {
 #if defined(CONFIG_PANDACORE_GITHUB_OTA) && defined(CONFIG_PANDACORE_HTTP)
     {"/api/v1/update/github", HTTP_GET, github_update_status_handler},
     {"/api/v1/update/github", HTTP_POST, github_update_install_handler},
+    {"/api/v1/update/github/check", HTTP_POST, github_update_check_handler},
 #endif
     {"/api/v1/settings/wifi/scan", HTTP_GET, wifi_scan_handler},
     {"/*", HTTP_GET, webui_handler},

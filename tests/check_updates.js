@@ -145,6 +145,7 @@ function page(payload = release, deviceRelease = null) {
     assert.equal(direct.element('#github-update').hidden, false);
     assert.equal(direct.element('#firmware-update').hidden, reinstall);
     assert.equal(direct.element('#github-update').textContent, reinstall ? 'Reinstall' : 'Update');
+    assert.equal(direct.element('#github-update').className, reinstall ? '' : 'primary-button');
     direct.run('showReleasePreview()');
     assert(direct.element('#release-dialog').open);
     assert.equal(direct.element('#release-install').textContent, reinstall ? 'Reinstall' : 'Update');
@@ -175,6 +176,31 @@ function page(payload = release, deviceRelease = null) {
     assert.equal(direct.element('#install-progress').value, 100);
     assert.match(direct.element('#update-message').textContent, /installed successfully/);
   }
+  const manual = page(release, {...directOffer, reinstall: true});
+  await manual.run('checkForUpdates()');
+  assert.equal(manual.element('#github-update-actions').hidden, false);
+  manual.context.fetch = async (url, options) => {
+    manual.requests.push({url, options});
+    return {ok: true, json: async () => options.method === 'POST'
+      ? {state: 'checking'} : {...directOffer, tag: 'v3.1.0', reinstall: false}};
+  };
+  const rechecking = manual.run('checkForUpdates(true)');
+  await manual.run('checkForUpdates(true)');
+  await new Promise(setImmediate);
+  assert.equal(manual.element('#github-update-check').disabled, true);
+  assert.equal(manual.element('#github-update').hidden, true);
+  assert.equal(manual.element('#github-update-status').textContent, 'Checking GitHub for firmware…');
+  const [pollId, poll] = [...manual.timers.entries()][0];
+  manual.timers.delete(pollId);
+  poll.callback();
+  await rechecking;
+  assert.deepEqual(manual.requests.map(request => request.url), [deviceApi, deviceApi + '/check', deviceApi]);
+  assert.equal(manual.requests[1].options.method, 'POST');
+  assert.equal(manual.requests[1].options.headers['Content-Type'], 'application/json');
+  assert.equal(manual.element('#github-update-check').disabled, false);
+  assert.equal(manual.element('#github-update').textContent, 'Update');
+  assert.equal(manual.element('#github-update-status').textContent, 'Firmware v3.1.0 is available');
+  assert.match(html, /<label for="firmware-file"[^>]*>OTA file<\/label>\s*<p id="firmware-file-help"/);
   assert(!html.includes('v2.x.x-ota'));
-  console.log('Update checks passed: legacy release notices, GitHub previews, update and reinstall, polling, restart and timeouts.');
+  console.log('Update checks passed: legacy notices, GitHub previews, manual checks, installation, polling and restart.');
 })().catch(error => { console.error(error); process.exitCode = 1; });
