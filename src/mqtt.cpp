@@ -153,8 +153,8 @@ void add_common_config(cJSON *config, const char *entity_name, const char *entit
   cJSON *ids = cJSON_AddArrayToObject(device, "identifiers");
   cJSON_AddItemToArray(ids, cJSON_CreateString(gDeviceId));
   cJSON_AddStringToObject(device, "name", wifi::dhcp_hostname());
-  cJSON_AddStringToObject(device, "manufacturer", "PandaBoards");
-  cJSON_AddStringToObject(device, "model", "PandaDesk ESP32-C6");
+  cJSON_AddStringToObject(device, "manufacturer", "DNO Labs");
+  cJSON_AddStringToObject(device, "model", "PandaDesk Controller");
   cJSON_AddStringToObject(device, "sw_version", "firmware");
 }
 
