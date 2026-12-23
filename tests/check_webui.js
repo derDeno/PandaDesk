@@ -28,7 +28,7 @@ element('#toast-countdown-fill').animate = (keyframes, options) => {
   return countdownAnimation;
 };
 for (const [, id, content] of html.matchAll(/<select id="([^"]+)"[^>]*>([\s\S]*?)<\/select>/g)) {
-  element(`#${id}`).options = [...content.matchAll(/<option value="([^"]*)"( disabled)?>([^<]*)<\/option>/g)]
+  element(`#${id}`).options = [...content.matchAll(/<option value="([^"]*)"( disabled)?(?: data-i18n)?>([^<]*)<\/option>/g)]
     .map(([, value, disabled, text]) => ({value, text, disabled: Boolean(disabled)}));
 }
 const movementButtons = ['up', 'stop', 'down'].map(direction => ({dataset: {direction}, disabled: true}));
@@ -47,7 +47,7 @@ for (const id of ['info-project', 'info-sdk', 'info-build', 'info-sha256', 'info
   'info-firmware-size', 'info-webui-size', 'info-heap-largest', 'info-tasks', 'info-log-size']) {
   assert(!infoMarkup.includes(`id="${id}"`), `${id} was removed from Info`);
 }
-assert.match(infoMarkup, /id="info-refresh"[^>]*><svg[^>]*aria-hidden="true"[\s\S]*?<\/svg>Refresh<\/button>/);
+assert.match(infoMarkup, /id="info-refresh"[^>]*><svg[^>]*aria-hidden="true"[\s\S]*?<\/svg><span data-i18n>Refresh<\/span><\/button>/);
 assert(!script.includes('Snapshot at'), 'Successful refreshes need no snapshot message');
 assert(!html.includes('Live · updates every 2 seconds'), 'Log activity uses the toolbar badge');
 assert.match(infoMarkup, /id="logs-status"[\s\S]*?id="logs-status-label"[\s\S]*?id="logs-download"/, 'The status badge sits before Download logs');

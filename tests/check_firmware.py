@@ -46,6 +46,6 @@ while (cursor := app.find(b"\x1f\x8b\x08", cursor)) != -1:
     except zlib.error:
         pass
     cursor += 3
-for name in ("index.html", "portal.html", "favicon.svg"):
+for name in (root / "web/assets.txt").read_text(encoding="utf-8").splitlines():
     assert (root / "web" / name).read_bytes() in assets, name
 print(f"PandaDesk {version}: USB {len(image)} bytes, OTA {len(app)} bytes. Layout and embedded web assets verified.")

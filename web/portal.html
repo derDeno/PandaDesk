@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>PandaDesk · Wi-Fi setup</title>
+  <title data-i18n>PandaDesk · Wi-Fi setup</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <style>
     :root{color-scheme:dark;font:16px/1.5 system-ui,sans-serif;background:#111;color:#fafafa}
@@ -17,34 +17,47 @@
     #networks button{display:flex;justify-content:space-between;text-align:left;overflow-wrap:anywhere;gap:8px;margin-top:6px}
     small{white-space:nowrap;color:#bbb;font-weight:400}#status{margin:12px 0 0}#status:empty{display:none}
     :focus-visible{outline:2px solid #8ccaff;outline-offset:2px}a{color:inherit}
+    .language-picker{display:flex;align-items:center;gap:6px;margin:0 0 0 auto;font-size:.8rem;font-weight:400}
+    #language{max-width:100%;padding:6px;border:1px solid #737373;border-radius:7px;background:#202020;color:inherit;font:inherit}
+    @media(max-width:360px){header{flex-wrap:wrap}}
   </style>
 </head>
 <body>
-  <header><img src="/favicon.svg" alt="" width="40" height="40">PandaDesk</header>
+  <header><img src="/favicon.svg" alt="" width="40" height="40">PandaDesk
+    <label class="language-picker"><span data-i18n>Language</span><select id="language" disabled>
+      <option value="en" lang="en">English</option><option value="de" lang="de">Deutsch</option>
+    </select></label>
+  </header>
   <main>
-    <h1>Wi-Fi setup</h1>
-    <p>Choose a 2.4 GHz network or enter its name below.</p>
+    <h1 data-i18n>Wi-Fi setup</h1>
+    <p data-i18n>Choose a 2.4 GHz network or enter its name below.</p>
     <form>
-      <button id="scan" type="button">Scan for networks</button>
+      <button id="scan" type="button" data-i18n>Scan for networks</button>
       <div id="networks"></div>
-      <label>Network name (SSID)<input id="ssid" required maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
-      <label>Password<input id="password" type="password" autocomplete="new-password" minlength="8" maxlength="63"></label>
-      <small>Leave blank for an open network.</small>
-      <button type="submit">Connect and save</button>
+      <label><span data-i18n>Network name (SSID)</span><input id="ssid" required maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+      <label><span data-i18n>Password</span><input id="password" type="password" autocomplete="new-password" minlength="8" maxlength="63"></label>
+      <small data-i18n>Leave blank for an open network.</small>
+      <button type="submit" data-i18n>Connect and save</button>
     </form>
     <p id="status" role="status" aria-live="polite"></p>
-    <p id="done" hidden>Saved. PandaDesk is restarting. Join the same network and open
-      <a href="http://pandadesk.local/">pandadesk.local</a> or use the IP address in your router.</p>
+    <p id="done" hidden><span data-i18n>Saved. PandaDesk is restarting. Join the same network and open</span>
+      <a href="http://pandadesk.local/">pandadesk.local</a> <span data-i18n>or use the IP address in your router.</span></p>
   </main>
+  <script src="shared/i18n.js"></script>
+  <script src="desk-i18n.js"></script>
   <script>
     const $ = selector => document.querySelector(selector);
+    function setMessage(element, message, values) {
+      if (globalThis.deskLanguage) deskLanguage.setMessage(element, message, values);
+      else element.textContent = message;
+    }
     const form = $('form'), scan = $('#scan'), list = $('#networks'), statusText = $('#status');
     const ssid = $('#ssid'), password = $('#password');
     scan.onclick = async () => {
       scan.disabled = true;
       $('button[type=submit]').disabled = true;
       list.replaceChildren();
-      statusText.textContent = 'Scanning…';
+      setMessage(statusText, 'Scanning…');
       try {
         const response = await fetch('/api/v1/settings/wifi/scan', {cache: 'no-store'});
         if (!response.ok) throw new Error();
@@ -55,7 +68,9 @@
           const button = document.createElement('button'), signal = document.createElement('small');
           button.type = 'button';
           button.textContent = net.ssid;
-          signal.textContent = (net.locked ? 'Secured' : 'Open') + ' · ' + net.rssi + ' dBm';
+          if (globalThis.deskLanguage) {
+            setMessage(signal, net.locked ? 'Secured · {rssi} dBm' : 'Open · {rssi} dBm', {rssi: net.rssi});
+          } else signal.textContent = `${net.locked ? 'Secured' : 'Open'} · ${net.rssi} dBm`;
           button.append(signal);
           button.onclick = () => {
             ssid.value = net.ssid;
@@ -65,9 +80,9 @@
           };
           list.append(button);
         }
-        statusText.textContent = seen.size ? '' : 'No networks found. Enter the name manually.';
+        setMessage(statusText, seen.size ? '' : 'No networks found. Enter the name manually.');
       } catch {
-        statusText.textContent = 'Scan unavailable. Try again or enter the name manually.';
+        setMessage(statusText, 'Scan unavailable. Try again or enter the name manually.');
       } finally {
         scan.disabled = false;
         $('button[type=submit]').disabled = false;
@@ -78,7 +93,7 @@
       event.preventDefault();
       if (scan.disabled) return;
       for (const field of form.elements) field.disabled = true;
-      statusText.textContent = 'Connecting to Wi-Fi…';
+      setMessage(statusText, 'Connecting to Wi-Fi…');
       try {
         const response = await fetch('/api/v1/settings/wifi', {
           method: 'POST', headers: {'Content-Type': 'application/json'},
@@ -88,10 +103,10 @@
         if (!response.ok || !result.saved || !result.rebooting) throw new Error();
         password.value = '';
         form.hidden = true;
-        statusText.textContent = '';
+        setMessage(statusText, '');
         $('#done').hidden = false;
       } catch {
-        statusText.textContent = 'Could not connect. Check the network name and password and try again.';
+        setMessage(statusText, 'Could not connect. Check the network name and password and try again.');
         for (const field of form.elements) field.disabled = false;
       }
     };
