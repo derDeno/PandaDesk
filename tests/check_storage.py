@@ -39,7 +39,7 @@ with tempfile.TemporaryDirectory(prefix="pandadesk-storage-") as directory:
         "}  // namespace mqtt",
         section("app_main.cpp", "uint8_t load_led_brightness(", "void apply_led_brightness"),
         "namespace api {",
-        section("api.cpp", "constexpr size_t kMaxBodyLength", "#ifndef CONFIG_PANDACORE_WEB_ASSETS"),
+        section("api.cpp", "constexpr size_t kMaxBodyLength", "httpd_handle_t server"),
         section("api.cpp", "esp_err_t wifi_settings_get_handler", "void reboot_task"),
         section("api.cpp", "esp_err_t wifi_settings_post_handler", "esp_err_t device_restart_handler"),
         section("api.cpp", "esp_err_t mqtt_settings_get_handler", "esp_err_t firmware_update_handler"),

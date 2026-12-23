@@ -9,7 +9,7 @@ root = Path(__file__).resolve().parents[1]
 core = root / "managed_components/derdeno__pandacore"
 version = (root / "version.txt").read_text(encoding="utf-8").strip()
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--env", choices=("pandadesk-c6", "pandadesk-c6-pandacore", "pandadesk-c6-legacy"),
+parser.add_argument("--env", choices=("pandadesk-c6", "pandadesk-c6-pandacore"),
                     default="pandadesk-c6")
 parser.add_argument("--cxx", default="clang++")
 args = parser.parse_args()
@@ -72,7 +72,7 @@ struct httpd_uri_t {
 #define ESP_LOGI(...)
 httpd_handle_t server;
 std::vector<httpd_uri_t> registered;
-#ifdef PANDADESK_GITHUB_OTA
+#if defined(CONFIG_PANDACORE_GITHUB_OTA) && defined(CONFIG_PANDACORE_HTTP)
 constexpr size_t route_count = 21;
 #else
 constexpr size_t route_count = 19;
@@ -156,7 +156,6 @@ bool schedule_restart() {
 const char *host = "example.org", *portal = "http://192.168.4.1/";
 namespace wifi { const char *captive_portal_url() { return portal; } }
 const uint8_t kPortal[]{1}, kIndex[]{2}, kFavicon[]{3}, kI18n[]{4}, kDeskI18n[]{5}, kReleaseNotes[]{6};
-#ifdef CONFIG_PANDACORE_WEB_ASSETS
 #include "pandacore/web_assets.hpp"
 namespace pandacore::web {
 const Asset *find(const char *path) {
@@ -174,7 +173,6 @@ const Asset *find(const char *path) {
   return nullptr;
 }
 }
-#endif
 bool redirect, location, gzip, no_store;
 int status_code;
 std::string_view mime;
@@ -312,7 +310,7 @@ int main(int argc, char **argv) {
   };
   assert(call("/api/v1/state", HTTP_GET) == 403 && response == R"({"error":"setup_in_progress"})");
   assert(call("/api/v1/settings/wifi", HTTP_POST) == 403);
-#ifdef PANDADESK_GITHUB_OTA
+#if defined(CONFIG_PANDACORE_GITHUB_OTA) && defined(CONFIG_PANDACORE_HTTP)
   assert(call("/api/v1/update/github", HTTP_GET) == 403);
   assert(call("/api/v1/update/github", HTTP_POST) == 403);
 #endif
@@ -347,19 +345,15 @@ int main(int argc, char **argv) {
 with tempfile.TemporaryDirectory(prefix="pandadesk-http-") as directory:
     temporary = Path(directory)
     path = temporary / "http.cpp"
-    flags = []
-    config = shared = ""
-    if args.env != "pandadesk-c6-legacy":
-        config = "".join(f"#define CONFIG_PANDACORE_{module} 1\n" for module in ("WEB_ASSETS", "OTA", "HTTP"))
-        config += "#define PANDADESK_GITHUB_OTA 1\n"
-        shared = "struct { bool installing() const { return false; } } github_updates;\n"
-        for header in ("esp_app_desc.h", "esp_err.h", "esp_image_format.h", "esp_ota_ops.h", "esp_partition.h",
-                       "esp_http_server.h", "sdkconfig.h"):
-            (temporary / header).write_text("", encoding="utf-8")
-        flags = [f"-I{temporary}", f"-I{core / 'include'}"]
-        for module in ("http", "ota"):
-            shared += f'\n#include "{(core / "src" / (module + ".cpp")).as_posix()}"\n'
-        shared += 'pandacore::SystemInfo pandacore::system_info() { return {}; }\n'
+    flags = [f"-I{temporary}", f"-I{core / 'include'}"]
+    config = "".join(f"#define CONFIG_PANDACORE_{module} 1\n" for module in ("OTA", "HTTP", "GITHUB_OTA"))
+    shared = "struct { bool installing() const { return false; } } github_updates;\n"
+    for header in ("esp_app_desc.h", "esp_err.h", "esp_image_format.h", "esp_ota_ops.h", "esp_partition.h",
+                   "esp_http_server.h", "sdkconfig.h"):
+        (temporary / header).write_text("", encoding="utf-8")
+    for module in ("http", "ota"):
+        shared += f'\n#include "{(core / "src" / (module + ".cpp")).as_posix()}"\n'
+    shared += 'pandacore::SystemInfo pandacore::system_info() { return {}; }\n'
     path.write_text("\n".join((config, harness, shared, json_response, request_body,
                                ota, web, stub_handlers, routing, start, checks)), encoding="utf-8")
     exe = path.with_suffix(".exe")

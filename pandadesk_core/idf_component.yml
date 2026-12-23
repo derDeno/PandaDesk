@@ -1,4 +1,0 @@
-dependencies:
-  derdeno/pandacore:
-    version: "==0.9.0"
-    public: true

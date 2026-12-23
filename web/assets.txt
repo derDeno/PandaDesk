@@ -1,6 +1,6 @@
 index.html
 portal.html
 favicon.svg
-shared/i18n.js
-shared/release-notes.js
+@shared/i18n.js
+@shared/release-notes.js
 desk-i18n.js

@@ -5,9 +5,8 @@ const path = require('node:path');
 const vm = require('node:vm');
 const html = fs.readFileSync(path.join(__dirname, '../web/index.html'), 'utf8');
 const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
-const sharedRenderer = path.join(__dirname, '../../../PandaCore/library/web/shared/release-notes.js');
-const releaseNotesScript = fs.readFileSync(fs.existsSync(sharedRenderer)
-  ? sharedRenderer : path.join(__dirname, '../web/shared/release-notes.js'), 'utf8');
+const releaseNotesScript = fs.readFileSync(
+  path.join(__dirname, '../managed_components/derdeno__pandacore/web/shared/release-notes.js'), 'utf8');
 const api = 'https://api.github.com/repos/derDeno/PandaDesk/releases/latest';
 const deviceApi = '/api/v1/update/github';
 const releaseUrl = 'https://github.com/derDeno/PandaDesk/releases/tag/v2.1.0';
@@ -71,7 +70,7 @@ function page(payload = release, deviceRelease = null) {
   await updates.run('checkForUpdates()');
   await updates.run('checkForUpdates()');
   assert.deepEqual(updates.requests.map(request => request.url), [deviceApi, api],
-    'Only the legacy build falls back to one browser check');
+    'An unavailable device endpoint falls back to one browser check');
   assert.equal(updates.requests[1].options.credentials, 'omit');
   assert.equal(updates.requests[1].options.referrerPolicy, 'no-referrer');
   assert.equal(updates.timers.size, 0, 'No timeout or periodic timer remains after the check');

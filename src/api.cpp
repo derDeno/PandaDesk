@@ -37,17 +37,15 @@
 #include "pandadesk/status_led.hpp"
 #include "pandadesk/wifi.hpp"
 
-#ifdef CONFIG_PANDACORE_WEB_ASSETS
 #include "pandacore/web_assets.hpp"
-#endif
 #ifdef CONFIG_PANDACORE_OTA
 #include "pandacore/ota.hpp"
 #endif
 #ifdef CONFIG_PANDACORE_HTTP
 #include "pandacore/http.hpp"
 #endif
-#ifdef PANDADESK_GITHUB_OTA
-#include "github_ota_http.hpp"
+#if defined(CONFIG_PANDACORE_GITHUB_OTA) && defined(CONFIG_PANDACORE_HTTP)
+#include "pandacore/github_ota_http.hpp"
 #endif
 
 namespace pandadesk::api {
@@ -63,26 +61,6 @@ constexpr size_t kMaxMqttUsernameLength = 64;
 constexpr size_t kMaxMqttPasswordLength = 63;
 constexpr uint16_t kDefaultMinHeightTenths = 600;
 constexpr uint16_t kDefaultMaxHeightTenths = 1250;
-#ifndef CONFIG_PANDACORE_WEB_ASSETS
-constexpr uint8_t kIndex[] = {
-#include "../.pio/index.inc"
-};
-constexpr uint8_t kPortal[] = {
-#include "../.pio/portal.inc"
-};
-constexpr uint8_t kFavicon[] = {
-#include "../.pio/favicon.inc"
-};
-constexpr uint8_t kI18n[] = {
-#include "../.pio/i18n.inc"
-};
-constexpr uint8_t kDeskI18n[] = {
-#include "../.pio/desk-i18n.inc"
-};
-constexpr uint8_t kReleaseNotes[] = {
-#include "../.pio/release-notes.inc"
-};
-#endif
 httpd_handle_t server = nullptr;
 
 bool desk_ready() {
@@ -837,7 +815,7 @@ esp_err_t mqtt_settings_post_handler(httpd_req_t *request) {
   return send_json(request, "200 OK", "{\"saved\":true,\"restarting\":true}");
 }
 
-#ifdef PANDADESK_GITHUB_OTA
+#if defined(CONFIG_PANDACORE_GITHUB_OTA) && defined(CONFIG_PANDACORE_HTTP)
 pandacore::github_ota::HttpUpdates github_updates({"derDeno/PandaDesk", "pandadesk"}, [] {
   pandacore::ota::Policy policy;
   policy.allow_boot_mismatch = true;
@@ -859,7 +837,7 @@ esp_err_t github_update_install_handler(httpd_req_t *request) {
 #endif
 
 esp_err_t firmware_update_handler(httpd_req_t *request) {
-#ifdef PANDADESK_GITHUB_OTA
+#if defined(CONFIG_PANDACORE_GITHUB_OTA) && defined(CONFIG_PANDACORE_HTTP)
   if (github_updates.installing()) {
     return send_json(request, "409 Conflict", "{\"error\":\"update_in_progress\"}");
   }
@@ -1001,7 +979,6 @@ esp_err_t webui_handler(httpd_req_t *request) {
     }
     return httpd_resp_sendstr(request, body);
   }
-#ifdef CONFIG_PANDACORE_WEB_ASSETS
   const char *asset_path = release_notes_asset ? "/shared/release-notes.js"
       : language_asset ? (path == "/shared/i18n.js" ? "/shared/i18n.js" : "/desk-i18n.js")
       : path == "/favicon.svg" ? "/favicon.svg" : (portal ? "/portal.html" : "/index.html");
@@ -1010,25 +987,6 @@ esp_err_t webui_handler(httpd_req_t *request) {
   httpd_resp_set_hdr(request, "Content-Encoding", "gzip");
   httpd_resp_set_type(request, asset->mime);
   return httpd_resp_send(request, reinterpret_cast<const char *>(asset->gzip), asset->size);
-#else
-  httpd_resp_set_hdr(request, "Content-Encoding", "gzip");
-  if (release_notes_asset) {
-    httpd_resp_set_type(request, "text/javascript; charset=utf-8");
-    return httpd_resp_send(request, reinterpret_cast<const char *>(kReleaseNotes), sizeof(kReleaseNotes));
-  }
-  if (language_asset) {
-    httpd_resp_set_type(request, "text/javascript; charset=utf-8");
-    const bool shared = path == "/shared/i18n.js";
-    return httpd_resp_send(request, reinterpret_cast<const char *>(shared ? kI18n : kDeskI18n),
-                           shared ? sizeof(kI18n) : sizeof(kDeskI18n));
-  }
-  if (path == "/favicon.svg") {
-    httpd_resp_set_type(request, "image/svg+xml");
-    return httpd_resp_send(request, reinterpret_cast<const char *>(kFavicon), sizeof(kFavicon));
-  }
-  return httpd_resp_send(request, reinterpret_cast<const char *>(portal ? kPortal : kIndex),
-                         portal ? sizeof(kPortal) : sizeof(kIndex));
-#endif
 }
 
 struct Route {
@@ -1055,7 +1013,7 @@ Route routes[] = {
     {"/api/v1/device/reset", HTTP_POST, device_reset_handler},
     {"/api/v1/device/restart", HTTP_POST, device_restart_handler},
     {"/api/v1/update/firmware", HTTP_POST, firmware_update_handler},
-#ifdef PANDADESK_GITHUB_OTA
+#if defined(CONFIG_PANDACORE_GITHUB_OTA) && defined(CONFIG_PANDACORE_HTTP)
     {"/api/v1/update/github", HTTP_GET, github_update_status_handler},
     {"/api/v1/update/github", HTTP_POST, github_update_install_handler},
 #endif
