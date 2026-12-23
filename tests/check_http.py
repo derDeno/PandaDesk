@@ -48,7 +48,7 @@ constexpr int ESP_ERR_OTA_VALIDATE_FAILED = 4;
 constexpr uint32_t ESP_APP_DESC_MAGIC_WORD = 0xabcd5432;
 struct esp_image_header_t { char data[24]; };
 struct esp_image_segment_header_t { char data[8]; };
-struct esp_app_desc_t { uint32_t magic_word; char reserved[44], project_name[32], rest[176]; };
+struct esp_app_desc_t { uint32_t magic_word; char reserved[12], version[32], project_name[32], rest[176]; };
 struct esp_partition_t { size_t size; } active{0x3D0000}, slot{0x3D0000};
 struct httpd_req_t { size_t content_len; const char *uri; void *user_ctx = nullptr; };
 enum httpd_method_t { HTTP_GET, HTTP_POST };
@@ -93,7 +93,7 @@ int httpd_register_uri_handler(httpd_handle_t handle, const httpd_uri_t *uri) {
   registered.push_back(*uri);
   return ESP_OK;
 }
-esp_app_desc_t running{ESP_APP_DESC_MAGIC_WORD, {}, "pandadesk_v2", {}};
+esp_app_desc_t running{ESP_APP_DESC_MAGIC_WORD, {}, {}, "pandadesk_v2", {}};
 const auto *esp_app_get_description() { return &running; }
 const esp_partition_t *selected = &active;
 bool missing_slot;
@@ -150,7 +150,7 @@ bool schedule_restart() {
 }
 const char *host = "example.org", *portal = "http://192.168.4.1/";
 namespace wifi { const char *captive_portal_url() { return portal; } }
-const uint8_t kPortal[]{1}, kIndex[]{2}, kFavicon[]{3};
+const uint8_t kPortal[]{1}, kIndex[]{2}, kFavicon[]{3}, kI18n[]{4}, kDeskI18n[]{5};
 #ifdef CONFIG_PANDACORE_WEB_ASSETS
 #include "pandacore/web_assets.hpp"
 namespace pandacore::web {
@@ -159,6 +159,8 @@ const Asset *find(const char *path) {
     {"/portal.html", "text/html; charset=utf-8", kPortal, sizeof(kPortal)},
     {"/index.html", "text/html; charset=utf-8", kIndex, sizeof(kIndex)},
     {"/favicon.svg", "image/svg+xml", kFavicon, sizeof(kFavicon)},
+    {"/shared/i18n.js", "text/javascript; charset=utf-8", kI18n, sizeof(kI18n)},
+    {"/desk-i18n.js", "text/javascript; charset=utf-8", kDeskI18n, sizeof(kDeskI18n)},
   };
   for (const auto& asset : assets) {
     if (!strcmp(path, asset.path)) return &asset;
@@ -321,10 +323,13 @@ int main(int argc, char **argv) {
   host = "192.168.4.1:80";
   assert(get("/?setup") == 1 && mime == "text/html; charset=utf-8");
   assert(get("/favicon.svg") == 3 && mime == "image/svg+xml");
+  assert(get("/shared/i18n.js") == 4 && mime == "text/javascript; charset=utf-8");
+  assert(get("/desk-i18n.js") == 5 && mime == "text/javascript; charset=utf-8");
   assert(get("/api/missing") == 404);
   portal = nullptr;
   assert(call("/api/v1/state", HTTP_GET) == 200);
   assert(get("/") == 2 && get("/favicon.svg") == 3 && get("/api/missing") == 404);
+  assert(get("/shared/i18n.js") == 4 && get("/desk-i18n.js") == 5);
   puts("HTTP checks passed: routes, setup restrictions, request bodies, JSON, WebUI and OTA.");
 }
 """

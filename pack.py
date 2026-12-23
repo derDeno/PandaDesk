@@ -11,10 +11,17 @@ root = Path(env["PROJECT_DIR"])
 build = Path(env.subst("$BUILD_DIR"))
 version_file = root / "version.txt"
 use_pandacore = env.GetProjectOption("custom_pandacore_assets", "") == "yes"
+shared_source = root.parents[1] / "PandaCore/library/web/shared/i18n.js"
+shared_asset = root / "web/shared/i18n.js"
+if shared_source.is_file():
+    source = shared_source.read_text(encoding="utf-8")
+    if not shared_asset.is_file() or shared_asset.read_text(encoding="utf-8") != source:
+        shared_asset.parent.mkdir(parents=True, exist_ok=True)
+        shared_asset.write_text(source, encoding="utf-8", newline="\n")
 core_script = root / "managed_components/derdeno__pandacore/tools/platformio_web.py"
 cache = build / "CMakeCache.txt"
 # CMake embeds the app version. A standalone configure can also prune PandaCore.
-configure_inputs = [version_file]
+configure_inputs = [version_file, root / "web/assets.txt"]
 if use_pandacore:
     configure_inputs.append(root / "pandadesk_core/idf_component.yml")
 if cache.exists() and (

@@ -70,6 +70,12 @@ constexpr uint8_t kPortal[] = {
 constexpr uint8_t kFavicon[] = {
 #include "../.pio/favicon.inc"
 };
+constexpr uint8_t kI18n[] = {
+#include "../.pio/i18n.inc"
+};
+constexpr uint8_t kDeskI18n[] = {
+#include "../.pio/desk-i18n.inc"
+};
 #endif
 httpd_handle_t server = nullptr;
 
@@ -945,12 +951,13 @@ esp_err_t webui_handler(httpd_req_t *request) {
   const std::string_view path(request->uri, std::strcspn(request->uri, "?"));
   if (path.substr(0, 5) == "/api/") return httpd_resp_send_err(request, HTTPD_404_NOT_FOUND, "Unknown API route");
   const char *portal = wifi::captive_portal_url();
+  const bool language_asset = path == "/shared/i18n.js" || path == "/desk-i18n.js";
   httpd_resp_set_hdr(request, "Cache-Control", "no-store");
   httpd_resp_set_hdr(request, "X-Frame-Options", "DENY");
   httpd_resp_set_hdr(request, "Referrer-Policy", "no-referrer");
   httpd_resp_set_type(request, "text/html; charset=utf-8");
   if (portal && (!portal_host(request, portal) ||
-                 (path != "/" && path != "/index.html" && path != "/favicon.svg"))) {
+                 (path != "/" && path != "/index.html" && path != "/favicon.svg" && !language_asset))) {
     char body[192];
     std::snprintf(body, sizeof(body), "<meta http-equiv='refresh' content='0;url=%s'>"
                   "<a href='%s'>Open PandaDesk setup</a>", portal, portal);
@@ -962,7 +969,8 @@ esp_err_t webui_handler(httpd_req_t *request) {
     return httpd_resp_sendstr(request, body);
   }
 #ifdef CONFIG_PANDACORE_WEB_ASSETS
-  const char *asset_path = path == "/favicon.svg" ? "/favicon.svg" : (portal ? "/portal.html" : "/index.html");
+  const char *asset_path = language_asset ? (path == "/shared/i18n.js" ? "/shared/i18n.js" : "/desk-i18n.js")
+      : path == "/favicon.svg" ? "/favicon.svg" : (portal ? "/portal.html" : "/index.html");
   const auto *asset = pandacore::web::find(asset_path);
   if (!asset) return httpd_resp_send_err(request, HTTPD_404_NOT_FOUND, "Missing web asset");
   httpd_resp_set_hdr(request, "Content-Encoding", "gzip");
@@ -970,6 +978,12 @@ esp_err_t webui_handler(httpd_req_t *request) {
   return httpd_resp_send(request, reinterpret_cast<const char *>(asset->gzip), asset->size);
 #else
   httpd_resp_set_hdr(request, "Content-Encoding", "gzip");
+  if (language_asset) {
+    httpd_resp_set_type(request, "text/javascript; charset=utf-8");
+    const bool shared = path == "/shared/i18n.js";
+    return httpd_resp_send(request, reinterpret_cast<const char *>(shared ? kI18n : kDeskI18n),
+                           shared ? sizeof(kI18n) : sizeof(kDeskI18n));
+  }
   if (path == "/favicon.svg") {
     httpd_resp_set_type(request, "image/svg+xml");
     return httpd_resp_send(request, reinterpret_cast<const char *>(kFavicon), sizeof(kFavicon));

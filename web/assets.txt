@@ -1,3 +1,5 @@
 index.html
 portal.html
 favicon.svg
+shared/i18n.js
+desk-i18n.js

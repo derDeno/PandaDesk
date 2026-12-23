@@ -33,6 +33,9 @@ instructions and troubleshooting.
 The browser update installs the application and web interface together and
 keeps your settings.
 
+The web interface and Wi-Fi setup offer German and English. The browser
+language sets the initial choice, with English as fallback.
+
 ## Build from source
 
 Install PlatformIO and run the following from the directory containing
