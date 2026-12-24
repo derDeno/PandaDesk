@@ -48,7 +48,15 @@ pio run -e pandadesk-c6
 Both firmware files are written to `.pio/build/pandadesk-c6/`. To build and
 install directly over USB, run `pio run -e pandadesk-c6 -t upload`.
 
-The firmware pins `derdeno/pandacore` to `0.10.0` from the ESP Component Registry in `src/idf_component.yml`. The package provides GitHub OTA and shared web assets.
+The firmware pins `derdeno/pandacore` to `0.12.0` from the ESP Component Registry in `src/idf_component.yml`.
+
+Home Assistant MQTT discovery includes the running firmware version, the PCB serial number
+and revision when provisioned, and a link to the device's web interface. The firmware update
+entity shows the installed version, compatible GitHub releases and whether an installation
+is in progress. Start firmware updates from the web interface.
+The package provides GitHub OTA and shared web assets. The **Info** tab shows the PCB hardware version and serial number read from eFuse.
+The `GET /api/v1/info` endpoint serves both values as `pcb_revision` and `pcb_serial`.
+Unavailable values are empty strings in the API and appear as a dash in the WebUI.
 
 ## Integrations
 

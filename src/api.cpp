@@ -37,6 +37,7 @@
 #include "pandadesk/status_led.hpp"
 #include "pandadesk/wifi.hpp"
 
+#include "pandacore/pcb_identity.hpp"
 #include "pandacore/web_assets.hpp"
 #ifdef CONFIG_PANDACORE_OTA
 #include "pandacore/ota.hpp"
@@ -47,11 +48,13 @@
 #if defined(CONFIG_PANDACORE_GITHUB_OTA) && defined(CONFIG_PANDACORE_HTTP)
 #include "pandacore/github_ota_http.hpp"
 #endif
+#ifdef CONFIG_PANDACORE_DISCOVERY
+#include "pandacore/discovery.hpp"
+#endif
 
 namespace pandadesk::api {
 namespace {
 constexpr char kTag[] = "PandaDeskAPI";
-constexpr char kPcbRevision[] = "v1.0";
 constexpr size_t kMaxBodyLength = 512;
 constexpr size_t kMaxRequestIdLength = 64;
 constexpr size_t kMaxSsidLength = 32;
@@ -151,7 +154,8 @@ esp_err_t info_handler(httpd_req_t *request) {
   cJSON *response = cJSON_CreateObject();
   if (response == nullptr ||
       !cJSON_AddStringToObject(response, "target", CONFIG_IDF_TARGET) ||
-      !cJSON_AddStringToObject(response, "pcb_revision", kPcbRevision) ||
+      !cJSON_AddStringToObject(response, "pcb_revision", pandacore::pcb_hw()) ||
+      !cJSON_AddStringToObject(response, "pcb_serial", pandacore::pcb_serial()) ||
       !cJSON_AddNumberToObject(response, "chip_revision", chip.revision) ||
       !cJSON_AddNumberToObject(response, "cpu_cores", chip.cores) ||
       !cJSON_AddNumberToObject(response, "cpu_mhz", CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ) ||
@@ -816,7 +820,8 @@ esp_err_t mqtt_settings_post_handler(httpd_req_t *request) {
 }
 
 #if defined(CONFIG_PANDACORE_GITHUB_OTA) && defined(CONFIG_PANDACORE_HTTP)
-pandacore::github_ota::HttpUpdates github_updates({"derDeno/PandaDesk", "pandadesk"}, [] {
+constexpr pandacore::github_ota::Config kGitHubUpdates{"derDeno/PandaDesk", "pandadesk"};
+pandacore::github_ota::HttpUpdates github_updates(kGitHubUpdates, [] {
   pandacore::ota::Policy policy;
   policy.allow_boot_mismatch = true;
   return policy;
@@ -824,6 +829,15 @@ pandacore::github_ota::HttpUpdates github_updates({"derDeno/PandaDesk", "pandade
 
 esp_err_t github_update_status_handler(httpd_req_t *request) {
   return github_updates.status(request);
+}
+
+esp_err_t github_update_check_handler(httpd_req_t *request) {
+  char type[sizeof("application/json")];
+  if (httpd_req_get_hdr_value_str(request, "Content-Type", type, sizeof(type)) != ESP_OK ||
+      std::strcmp(type, "application/json") != 0) {
+    return send_json(request, "415 Unsupported Media Type", "{\"error\":\"invalid_content_type\"}");
+  }
+  return github_updates.status(request, true);
 }
 
 esp_err_t github_update_install_handler(httpd_req_t *request) {
@@ -1016,6 +1030,7 @@ Route routes[] = {
 #if defined(CONFIG_PANDACORE_GITHUB_OTA) && defined(CONFIG_PANDACORE_HTTP)
     {"/api/v1/update/github", HTTP_GET, github_update_status_handler},
     {"/api/v1/update/github", HTTP_POST, github_update_install_handler},
+    {"/api/v1/update/github/check", HTTP_POST, github_update_check_handler},
 #endif
     {"/api/v1/settings/wifi/scan", HTTP_GET, wifi_scan_handler},
     {"/*", HTTP_GET, webui_handler},
@@ -1031,6 +1046,15 @@ esp_err_t dispatch(httpd_req_t *request) {
   return handler(request);
 }
 }  // namespace
+
+#if defined(CONFIG_PANDACORE_DISCOVERY) && defined(CONFIG_PANDACORE_GITHUB_OTA) && defined(CONFIG_PANDACORE_HTTP)
+std::string firmware_update_state() {
+  static const auto release_url = pandacore::github_ota::releases_url(kGitHubUpdates.repository);
+  const auto status = github_updates.update_status();
+  return pandacore::discovery::firmware_state({esp_app_get_description()->version,
+                                              status.latest_version, release_url, {}, status.installing});
+}
+#endif
 
 bool schedule_restart() {
   return xTaskCreate(reboot_task, "pandadesk_reboot", 2048, nullptr, 5, nullptr) == pdPASS;

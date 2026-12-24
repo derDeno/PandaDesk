@@ -71,6 +71,9 @@ static uint16_t duration = 0, target = 0, recall_min = 0, recall_max = 0;
 static uint8_t preset = 0;
 static bool stopped = false;
 static esp_err_t lock_result = ESP_OK;
+static unsigned firmware_publications = 0;
+static const char *pcb_serial = "DESK-123";
+static const char *pcb_revision = "1.2";
 
 static unsigned pdMS_TO_TICKS(unsigned value) { return value; }
 static EventGroupHandle_t xEventGroupCreate() { return reinterpret_cast<void *>(1); }
@@ -83,6 +86,8 @@ static int xTaskCreate(void (*task)(void *), const char *, unsigned, void *, uns
 }
 static void vTaskDelete(void *) {}
 static void esp_read_mac(uint8_t *mac, int) { std::memset(mac, 0xab, 6); }
+static const struct { const char *version; } app_description{"2.0.5"};
+static auto esp_app_get_description() { return &app_description; }
 static int64_t esp_timer_get_time() { return 1000000; }
 static esp_err_t nvs_open(const char *, int, nvs_handle_t *handle) {
   *handle = 1;
@@ -113,6 +118,7 @@ static int nvs_set_blob(nvs_handle_t, const char *, const void *, size_t) { asse
 static int esp_mqtt_client_publish(void *, const char *topic, const char *payload, int length, int qos, int retain) {
   assert(retain == 1);  // Discovery, state and availability are retained; commands are never published here.
   assert(qos == 0);
+  if (std::strcmp(topic, "pandadesk/abababababab/update/state") == 0) ++firmware_publications;
   published[topic] = length ? std::string(payload, length) : std::string(payload);
   std::printf("publish\t%d\t%d\t%s\t%s\n", qos, retain, topic, published.at(topic).c_str());
   return 1;
@@ -164,11 +170,20 @@ static int esp_mqtt_client_enqueue(void *client, const char *topic, const char *
 #endif
 #include "../src/mqtt.cpp"
 
+namespace pandacore {
+const char *pcb_serial() { return ::pcb_serial; }
+const char *pcb_hw() { return ::pcb_revision; }
+}
 namespace pandadesk::wifi {
 const char *dhcp_hostname() { return "PandaDesk-test"; }
+Status status() { return {}; }
 }
 namespace pandadesk::api {
 bool schedule_restart() { ++restarts; return restart_ok; }
+#ifdef PANDADESK_MQTT_FIRMWARE_UPDATE
+pandacore::discovery::FirmwareState firmware{"2.0.5"};
+std::string firmware_update_state() { return pandacore::discovery::firmware_state(firmware); }
+#endif
 }
 namespace pandadesk::jiecang_transport {
 bool is_ready() { return ready && !loctek; }
@@ -246,18 +261,30 @@ int main() {
   callback(callback_context, nullptr, MQTT_EVENT_CONNECTED, &connected);
   assert(subscribed.size() == 2 && subscribed[0] == std::string(gCommandTopic) + "/+");
   assert(subscribed[1] == "homeassistant/status");
+  assert((pending_bits & kRefresh) != 0);
+  const char *station_ip = "192.0.2.10";
+  publish_discovery(client, station_ip);
+#ifdef PANDADESK_MQTT_FIRMWARE_UPDATE
+  assert(published.messages.size() == 28);
+#else
   assert(published.messages.size() == 27);
+#endif
   for (const auto& entry : published.messages) {
     if (entry.topic.find("homeassistant/") != 0) continue;
     const auto suffix = entry.topic.rfind('/');
     const auto object = entry.topic.rfind('/', suffix - 1) + 1;
     cJSON *item = cJSON_Parse(entry.payload.c_str());
     const auto *id = field(item, "unique_id");
-    const auto *identifiers = field(field(item, "device"), "identifiers");
+    const auto *device = field(item, "device");
+    const auto *identifiers = field(device, "identifiers");
     assert(cJSON_IsString(id) &&
            std::string(id->valuestring) == "pandadesk_abababababab_" + entry.topic.substr(object, suffix - object));
     const auto *device_id = cJSON_GetArrayItem(identifiers, 0);
     assert(cJSON_IsString(device_id) && std::strcmp(device_id->valuestring, gDeviceId) == 0);
+    assert(std::strcmp(field(device, "sw_version")->valuestring, "2.0.5") == 0);
+    assert(std::strcmp(field(device, "hw_version")->valuestring, "1.2") == 0);
+    assert(std::strcmp(field(device, "serial_number")->valuestring, "DESK-123") == 0);
+    assert(std::strcmp(field(device, "configuration_url")->valuestring, "http://192.0.2.10/") == 0);
     cJSON_Delete(item);
   }
   for (const char *id : {"preset_1", "preset_4", "save_preset_1", "save_preset_4", "restart"}) {
@@ -270,6 +297,32 @@ int main() {
   cJSON *json = config("lock", "child_lock");
   assert(json && cJSON_IsFalse(field(json, "optimistic")));
   cJSON_Delete(json);
+#ifdef PANDADESK_MQTT_FIRMWARE_UPDATE
+  json = config("update", "firmware");
+  assert(std::strcmp(field(json, "device_class")->valuestring, "firmware") == 0);
+  assert(std::strcmp(field(json, "state_topic")->valuestring, "pandadesk/abababababab/update/state") == 0);
+  assert(std::strcmp(field(json, "availability_topic")->valuestring, gAvailabilityTopic) == 0);
+  assert(!field(json, "command_topic"));
+  cJSON_Delete(json);
+  std::string last_firmware_state;
+  publish_firmware_state(client, last_firmware_state);
+  publish_firmware_state(client, last_firmware_state);
+  assert(firmware_publications == 1);
+  json = cJSON_Parse(published.at(gFirmwareTopic).c_str());
+  assert(std::strcmp(field(json, "installed_version")->valuestring, "2.0.5") == 0);
+  assert(std::strcmp(field(json, "latest_version")->valuestring, "2.0.5") == 0);
+  assert(cJSON_IsFalse(field(json, "in_progress")));
+  cJSON_Delete(json);
+  pandadesk::api::firmware.latest_version = "v2.0.6";
+  publish_firmware_state(client, last_firmware_state);
+  pandadesk::api::firmware.in_progress = true;
+  publish_firmware_state(client, last_firmware_state);
+  assert(firmware_publications == 3);
+  json = cJSON_Parse(published.at(gFirmwareTopic).c_str());
+  assert(std::strcmp(field(json, "latest_version")->valuestring, "v2.0.6") == 0);
+  assert(cJSON_IsTrue(field(json, "in_progress")));
+  cJSON_Delete(json);
+#endif
   json = cJSON_Parse(published.at(gStateTopic).c_str());
   assert(cJSON_IsFalse(field(json, "locked")));
   assert(cJSON_GetArraySize(field(json, "presets")) == 4);
@@ -295,7 +348,7 @@ int main() {
   command("target_height", std::string("80\0junk", 7)); assert(targets == 1);
   command("min_height_cm", "65.1"); command("max_height_cm", "120");
   assert(min_height == 651 && max_height == 1200);
-  publish_discovery(client);
+  publish_discovery(client, station_ip);
   json = config("number", "target_height");
   assert(field(json, "min")->valuedouble == 65.1 && field(json, "max")->valuedouble == 120);
   cJSON_Delete(json);
@@ -330,15 +383,15 @@ int main() {
   assert(restarts == 1 && published[gAvailabilityTopic] == "online");
   restart_ok = true; command("restart", "PRESS"); assert(restarts == 2 && published[gAvailabilityTopic] == "offline");
 
-  loctek = true; publish_discovery(client);
+  loctek = true; publish_discovery(client, station_ip);
   assert(!config("button", "preset_1") && !config("lock", "child_lock") && !config("number", "target_height"));
   assert(!config("sensor", "preset_1_height"));
   command("preset_1", "PRESS"); command("child_lock", "LOCK"); command("target_height", "80");
   assert(recalls == 4 && locks == 3 && targets == 1);
   command("up", "PRESS"); assert(moves == 6);
-  ready = false; publish_discovery(client); assert(!config("button", "up"));
+  ready = false; publish_discovery(client, station_ip); assert(!config("button", "up"));
   json = config("button", "restart"); assert(json); cJSON_Delete(json);
-  loctek = false; ready = true; publish_discovery(client);
+  loctek = false; ready = true; publish_discovery(client, station_ip);
   json = config("button", "preset_1"); assert(json); cJSON_Delete(json);
   pending_bits = 0;
   esp_mqtt_event_t birth;
@@ -351,5 +404,19 @@ int main() {
   callback(callback_context, nullptr, MQTT_EVENT_CONNECTED, &connected);
   assert(gConnected.load() && subscribed.size() == 4 && published.messages.size() == topic_count);
   assert(subscribed[2] == subscribed[0] && subscribed[3] == subscribed[1]);
+  pcb_serial = pcb_revision = "";
+  publish_discovery(client, "");
+  json = config("sensor", "height");
+  const auto *device = field(json, "device");
+  assert(!field(device, "serial_number") && !field(device, "hw_version") && !field(device, "configuration_url"));
+  cJSON_Delete(json);
+  publish_discovery(client, "192.0.2.11");
+  json = config("sensor", "height");
+  assert(std::strcmp(field(field(json, "device"), "configuration_url")->valuestring, "http://192.0.2.11/") == 0);
+  cJSON_Delete(json);
+#ifdef PANDADESK_MQTT_FIRMWARE_UPDATE
+  std::puts("MQTT firmware checks passed: device metadata, update discovery, and retained firmware status.");
+#else
   std::puts("MQTT checks passed: discovery, presets, confirmed async lock, Stop, limits, duration, restart, malformed/retained messages and profile changes.");
+#endif
 }

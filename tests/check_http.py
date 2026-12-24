@@ -16,6 +16,7 @@ args = parser.parse_args()
 build = root / ".pio" / "build" / args.env
 source = (root / "src/api.cpp").read_text(encoding="utf-8")
 ota = source[source.index("esp_err_t firmware_update_handler"):source.index("esp_err_t wifi_scan_handler")]
+github_check = source[source.index("esp_err_t github_update_check_handler"):source.index("esp_err_t github_update_install_handler")]
 web = source[source.index("bool portal_host"):source.index("struct Route {")]
 json_response = source[source.index("esp_err_t send_json"):source.index("esp_err_t logs_handler")]
 request_body = source[source.index("bool receive_body"):source.index("bool parse_move_request")]
@@ -25,7 +26,7 @@ start = source[source.index("void start()"):source.index("}  // namespace pandad
 stub_handlers = "\n".join(
     f"esp_err_t {handler}(httpd_req_t*) {{ return 200; }}"
     for handler in re.findall(r'HTTP_(?:GET|POST), (\w+)\}', routing)
-    if handler not in {"firmware_update_handler", "webui_handler"}
+    if handler not in {"firmware_update_handler", "github_update_check_handler", "webui_handler"}
 )
 
 harness = r"""
@@ -73,7 +74,7 @@ struct httpd_uri_t {
 httpd_handle_t server;
 std::vector<httpd_uri_t> registered;
 #if defined(CONFIG_PANDACORE_GITHUB_OTA) && defined(CONFIG_PANDACORE_HTTP)
-constexpr size_t route_count = 21;
+constexpr size_t route_count = 22;
 #else
 constexpr size_t route_count = 19;
 #endif
@@ -182,8 +183,9 @@ int httpd_resp_send_custom_err(httpd_req_t *, const char *, const char *) {
   return ESP_FAIL;
 }
 void httpd_resp_set_type(httpd_req_t *, const char *type) { mime = type; }
-int httpd_req_get_hdr_value_str(httpd_req_t *, const char *, char *out, size_t size) {
-  snprintf(out, size, "%s", host);
+const char *content_type = "text/plain";
+int httpd_req_get_hdr_value_str(httpd_req_t *, const char *name, char *out, size_t size) {
+  snprintf(out, size, "%s", !strcmp(name, "Content-Type") ? content_type : host);
   return ESP_OK;
 }
 void httpd_resp_set_status(httpd_req_t *, const char *status) {
@@ -313,6 +315,7 @@ int main(int argc, char **argv) {
 #if defined(CONFIG_PANDACORE_GITHUB_OTA) && defined(CONFIG_PANDACORE_HTTP)
   assert(call("/api/v1/update/github", HTTP_GET) == 403);
   assert(call("/api/v1/update/github", HTTP_POST) == 403);
+  assert(call("/api/v1/update/github/check", HTTP_POST) == 403);
 #endif
   assert(call("/api/v1/settings/wifi/scan", HTTP_GET) == 403);
   host = "192.168.4.1:80";
@@ -335,6 +338,11 @@ int main(int argc, char **argv) {
   assert(get("/desk-i18n.js") == 5 && mime == "text/javascript; charset=utf-8");
   assert(get("/api/missing") == 404);
   portal = nullptr;
+#if defined(CONFIG_PANDACORE_GITHUB_OTA) && defined(CONFIG_PANDACORE_HTTP)
+  assert(call("/api/v1/update/github/check", HTTP_POST) == 415 && !force_check);
+  content_type = "application/json";
+  assert(call("/api/v1/update/github/check", HTTP_POST) == 200 && force_check);
+#endif
   assert(call("/api/v1/state", HTTP_GET) == 200);
   assert(get("/") == 2 && get("/favicon.svg") == 3 && get("/api/missing") == 404);
   assert(get("/shared/i18n.js") == 4 && get("/desk-i18n.js") == 5);
@@ -347,7 +355,15 @@ with tempfile.TemporaryDirectory(prefix="pandadesk-http-") as directory:
     path = temporary / "http.cpp"
     flags = [f"-I{temporary}", f"-I{core / 'include'}"]
     config = "".join(f"#define CONFIG_PANDACORE_{module} 1\n" for module in ("OTA", "HTTP", "GITHUB_OTA"))
-    shared = "struct { bool installing() const { return false; } } github_updates;\n"
+    shared = """bool force_check;
+struct {
+  bool installing() const { return false; }
+  esp_err_t status(httpd_req_t *, bool force) {
+    force_check = force;
+    return 200;
+  }
+} github_updates;
+"""
     for header in ("esp_app_desc.h", "esp_err.h", "esp_image_format.h", "esp_ota_ops.h", "esp_partition.h",
                    "esp_http_server.h", "sdkconfig.h"):
         (temporary / header).write_text("", encoding="utf-8")
@@ -355,7 +371,7 @@ with tempfile.TemporaryDirectory(prefix="pandadesk-http-") as directory:
         shared += f'\n#include "{(core / "src" / (module + ".cpp")).as_posix()}"\n'
     shared += 'pandacore::SystemInfo pandacore::system_info() { return {}; }\n'
     path.write_text("\n".join((config, harness, shared, json_response, request_body,
-                               ota, web, stub_handlers, routing, start, checks)), encoding="utf-8")
+                               github_check, ota, web, stub_handlers, routing, start, checks)), encoding="utf-8")
     exe = path.with_suffix(".exe")
     if Path(args.cxx).stem.lower() == "cl":
         command = [args.cxx, "/nologo", "/EHsc", "/std:c++20", *flags, str(path), f"/Fe:{exe}"]

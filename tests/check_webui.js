@@ -34,15 +34,19 @@ for (const [, id, content] of html.matchAll(/<select id="([^"]+)"[^>]*>([\s\S]*?
 const movementButtons = ['up', 'stop', 'down'].map(direction => ({dataset: {direction}, disabled: true}));
 const pageLinks = [...html.matchAll(/data-page="([^"]+)"/g)].map(([, page]) => ({dataset: {page},
   setAttribute(name, value) { this[name] = value; }, removeAttribute(name) { delete this[name]; }}));
-assert.deepEqual(pageLinks.map(link => link.dataset.page), ['home', 'info', 'settings']);
-const homeMarkup = html.match(/<main id="home-page">([\s\S]*?)<\/main>/)[1];
-const infoMarkup = html.match(/<main id="info-page" hidden>([\s\S]*?)<\/main>/)[1];
+assert.deepEqual(pageLinks.map(link => link.dataset.page), ['home', 'info', 'logs', 'settings']);
+const pages = [...html.matchAll(/<main id="([^"]+)"[^>]*data-route="([^"]+)"[^>]*>([\s\S]*?)<\/main>/g)]
+  .map(([, id, route, markup]) => ({view: Object.assign(element(`#${id}`), {dataset: {route}}), markup}));
+const markupFor = route => pages.find(({view}) => view.dataset.route === route).markup;
+const homeMarkup = markupFor('home');
+const infoMarkup = markupFor('info');
+const logsMarkup = markupFor('logs');
 assert(!/id="(?:network-ssid|status-firmware-version|mqtt-status-details)"/.test(homeMarkup), 'Home keeps desk information and controls');
-for (const id of ['network-ssid', 'status-firmware-version', 'mqtt-status-details', 'logs-output']) {
+for (const id of ['network-ssid', 'status-firmware-version', 'mqtt-status-details']) {
   assert(infoMarkup.includes(`id="${id}"`), `${id} belongs on Info`);
 }
-assert.match(infoMarkup, /id="info-details"[^>]* open>/, 'Device information opens by default');
-assert(!/id="logs-details"[^>]* open>/.test(infoMarkup), 'Logs stay collapsed until requested');
+assert(!infoMarkup.includes('id="logs-output"'), 'Logs have their own page');
+assert(logsMarkup.includes('id="logs-output"'));
 for (const id of ['info-project', 'info-sdk', 'info-build', 'info-sha256', 'info-partition',
   'info-firmware-size', 'info-webui-size', 'info-heap-largest', 'info-tasks', 'info-log-size']) {
   assert(!infoMarkup.includes(`id="${id}"`), `${id} was removed from Info`);
@@ -50,7 +54,7 @@ for (const id of ['info-project', 'info-sdk', 'info-build', 'info-sha256', 'info
 assert.match(infoMarkup, /id="info-refresh"[^>]*><svg[^>]*aria-hidden="true"[\s\S]*?<\/svg><span data-i18n>Refresh<\/span><\/button>/);
 assert(!script.includes('Snapshot at'), 'Successful refreshes need no snapshot message');
 assert(!html.includes('Live · updates every 2 seconds'), 'Log activity uses the toolbar badge');
-assert.match(infoMarkup, /id="logs-status"[\s\S]*?id="logs-status-label"[\s\S]*?id="logs-download"/, 'The status badge sits before Download logs');
+assert.match(logsMarkup, /id="logs-status"[\s\S]*?id="logs-status-label"[\s\S]*?id="logs-download"/, 'The status badge sits before Download logs');
 let timerId = 0;
 const timers = new Map();
 let responseOk = true;
@@ -70,10 +74,11 @@ const context = vm.createContext({
   document: {querySelector: element, querySelectorAll(selector) {
     if (selector === '[data-direction]') return movementButtons;
     if (selector === '[data-page]') return pageLinks;
+    if (selector === '[data-route]') return pages.map(({view}) => view);
     assert.equal(selector, '.control-tooltip');
     return [];
   }},
-  location: {hostname: '192.168.1.42', protocol: 'http:', reload() { ++reloadCount; }},
+  location: {hash: '', hostname: '192.168.1.42', protocol: 'http:', reload() { ++reloadCount; }},
   XMLHttpRequest: UploadRequest,
   window: {scrollTo() { assert.fail('Notifications must not scroll the page'); }},
   setTimeout(callback, delay) { timers.set(++timerId, {callback, delay}); return timerId; },
@@ -348,20 +353,22 @@ assert(!html.includes('id="command-message"'), 'Command feedback uses the shared
   assert.equal(timers.size, 0, 'A rejected renewal never schedules another move');
   resetMoves();
   context.fetch = settingsFetch;
-  const info = {target: 'esp32c6', pcb_revision: 'v1.0', cpu_cores: 1, cpu_mhz: 160,
+  const info = {target: 'esp32c6', pcb_revision: '1.2', pcb_serial: 'pd_abcde_0001', cpu_cores: 1, cpu_mhz: 160,
     flash_bytes: 8388608, reset_reason: 3, heap_free_bytes: 204800, heap_min_free_bytes: 102400};
   context.info = info;
   run('showSystemInfo(info)');
   assert.doesNotMatch(html, /id="info-(target|cores)"/);
-  assert.equal(element('#info-revision').textContent, 'v1.0');
+  assert.equal(element('#info-revision').textContent, info.pcb_revision);
+  assert.equal(element('#info-serial').textContent, info.pcb_serial);
   assert.equal(element('#info-cpu').textContent, '160 MHz');
   assert.equal(element('#info-flash').textContent, '8.0 MiB');
   assert.equal(element('#info-reset').textContent, 'Software restart');
   assert.equal(element('#info-heap-free').textContent, '200.0 KiB');
   assert.equal(element('#info-heap-min').textContent, '100.0 KiB');
-  run('showSystemInfo({})');
+  run("showSystemInfo({pcb_revision: '', pcb_serial: ''})");
   assert.equal(element('#info-flash').textContent, '—', 'Missing values are not reported as zero');
   assert.equal(element('#info-revision').textContent, '—');
+  assert.equal(element('#info-serial').textContent, '—');
   assert.equal(element('#info-reset').textContent, 'Unknown');
   const infoCalls = [];
   let finishInfo;
@@ -374,7 +381,6 @@ assert(!html.includes('id="command-message"'), 'Command feedback uses the shared
   await run('loadInfo()');
   assert.equal(infoCalls.length, 0, 'Home must not request hardware diagnostics');
   context.location.hash = '#info';
-  element('#info-details').open = true;
   run('showPage()');
   assert.equal(element('#home-page').hidden, true);
   assert.equal(element('#info-page').hidden, false);
@@ -395,13 +401,13 @@ assert(!html.includes('id="command-message"'), 'Command feedback uses the shared
   assert.match(element('#info-status').textContent, /Try Refresh/);
   assert.equal(element('#info-status').hidden, false, 'Refresh failures remain visible');
   assert.equal(element('#info-revision').textContent, info.pcb_revision, 'Failed refresh preserves previous information');
+  assert.equal(element('#info-serial').textContent, info.pcb_serial);
   assert.equal(element('#info-refresh').disabled, false);
-  element('#info-details').open = false;
+  context.location.hash = '#home';
+  run('showPage()');
   const previousInfoCalls = infoCalls.length;
   await run('loadInfo()');
   assert.equal(infoCalls.length, previousInfoCalls);
-  context.location.hash = '#home';
-  run('showPage()');
   let logCalls = 0;
   let logBoot = '123';
   let logCursor = '20';
@@ -418,16 +424,17 @@ assert(!html.includes('id="command-message"'), 'Command feedback uses the shared
   assert.equal(logCalls, 0, 'Home must not fetch logs');
   context.location.hash = '#info';
   await run('refreshLogs()');
-  assert.equal(logCalls, 0, 'Info must not fetch logs while their card is collapsed');
-  element('#logs-details').open = true;
+  assert.equal(logCalls, 0, 'Info must not fetch logs');
+  context.location.hash = '#logs';
   element('#logs-autoscroll').checked = true;
   element('#logs-output').scrollHeight = 500;
   run('showPage()');
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(element('#home-page').hidden, true);
   assert.equal(element('#settings-page').hidden, true);
-  assert.equal(element('#info-page').hidden, false);
-  assert.equal(pageLinks[1]['aria-current'], 'page');
+  assert.equal(element('#info-page').hidden, true);
+  assert.equal(element('#logs-page').hidden, false);
+  assert.equal(pageLinks[2]['aria-current'], 'page');
   assert.equal(element('#logs-output').textContent, 'I (100) PandaDesk: <device & log>\n', 'Logs must remain plain text');
   assert.equal(element('#logs-output').scrollTop, 500);
   assert.equal(lastRequest.url, '/api/v1/logs');
@@ -475,15 +482,15 @@ assert(!html.includes('id="command-message"'), 'Command feedback uses the shared
   assert.equal(element('#logs-status-label').textContent, 'Live', 'Successful retries restore Live');
   assert.equal(element('#logs-status')['data-live'], 'true');
   assert.equal(element('#logs-output').textContent.length, 32768, 'Browser log history must be bounded');
-  element('#logs-details').open = false;
-  run('syncLogPolling()');
-  const collapsedCalls = logCalls;
+  context.location.hash = '#settings';
+  run('showPage()');
+  const inactiveCalls = logCalls;
   await run('refreshLogs()');
-  assert.equal(logCalls, collapsedCalls);
-  assert.equal(timers.size, 0, 'Collapsing the Logs card stops polling');
+  assert.equal(logCalls, inactiveCalls);
+  assert.equal(timers.size, 0, 'Leaving Logs stops polling');
   assert.equal(element('#logs-status-label').textContent, 'Inactive');
   assert.equal(element('#logs-status')['data-live'], 'false');
-  element('#logs-details').open = true;
+  context.location.hash = '#logs';
   context.document.hidden = true;
   run('syncLogPolling()');
   const hiddenCalls = logCalls;
@@ -508,6 +515,26 @@ assert(!html.includes('id="command-message"'), 'Command feedback uses the shared
   await pendingLogs;
   assert.equal(element('#logs-output').textContent.length, 32768, 'Aborted requests must not append stale output');
   assert.equal(timers.size, 0);
+  const settings = markupFor('settings');
+  for (const [category, control] of Object.entries({
+    device: 'device-form', desk: 'desk-form', wifi: 'wifi-form',
+    mqtt: 'mqtt-form', update: 'firmware-form', reset: 'reset-open'
+  })) {
+    const route = `settings/${category}`;
+    assert(settings.includes(`href="#${route}"`));
+    assert(markupFor(route).includes(`id="${control}"`));
+    assert(markupFor(route).includes('href="#settings"'));
+    context.location.hash = `#${route}`;
+    run('showPage()');
+    assert.deepEqual(pages.filter(({view}) => !view.hidden).map(({view}) => view.dataset.route), [route]);
+    assert.equal(pageLinks[3]['aria-current'], 'page');
+  }
+  context.location.hash = '#settings';
+  run('showPage()');
+  assert.deepEqual(pages.filter(({view}) => !view.hidden).map(({view}) => view.dataset.route), ['settings']);
+  context.location.hash = '#unknown';
+  run('showPage()');
+  assert.deepEqual(pages.filter(({view}) => !view.hidden).map(({view}) => view.dataset.route), ['home']);
   let downloaded;
   let downloadBlob;
   let revoked;
@@ -875,7 +902,7 @@ assert(!html.includes('id="command-message"'), 'Command feedback uses the shared
     assert.equal(element('#firmware-upload').disabled, false);
     assert.equal(timers.size, 0, 'Failed or unconfirmed installation must not reload');
   }
-  assert(html.indexOf('id="restart-device"') > html.indexOf('id="reset-message"'));
+  assert(markupFor('settings').includes('id="restart-device"'));
   assert.match(html, /<dialog id="restart-dialog"[^>]*>[\s\S]*?id="restart-message"[\s\S]*?<\/dialog>/);
   assert(html.includes("$('#restart-device').addEventListener('click', restartDevice)"));
   for (const failure of ['server', 'network', 'unconfirmed']) {
