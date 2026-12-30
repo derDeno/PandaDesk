@@ -3,4 +3,8 @@ portal.html
 favicon.svg
 @shared/i18n.js
 @shared/release-notes.js
+@shared/ota.js
+@shared/ota.css
 desk-i18n.js
+@shared/device.js
+@shared/setup.js

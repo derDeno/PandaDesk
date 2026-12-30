@@ -36,6 +36,10 @@ UNUSED_SDK_FUNCTION(nvs_open)
 UNUSED_SDK_FUNCTION(nvs_get_str)
 UNUSED_SDK_FUNCTION(nvs_close)
 UNUSED_SDK_FUNCTION(nvs_commit)
+UNUSED_SDK_FUNCTION(nvs_get_blob)
+UNUSED_SDK_FUNCTION(nvs_set_blob)
+enum { ESP_ERR_INVALID_SIZE = 200, ESP_ERR_INVALID_RESPONSE, NVS_READWRITE };
+#include "storage.cpp"
 UNUSED_SDK_FUNCTION(gpio_reset_pin)
 UNUSED_SDK_FUNCTION(gpio_set_level)
 UNUSED_SDK_FUNCTION(gpio_set_direction)

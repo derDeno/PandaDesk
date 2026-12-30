@@ -1,17 +1,16 @@
-"""Exercise the standalone and pilot station paths with scripted Wi-Fi events."""
+"""Exercise PandaCore device Wi-Fi with scripted Wi-Fi events."""
 
 import argparse
 from pathlib import Path
+from core_path import core
 import subprocess
 import tempfile
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--pandacore", action="store_true", help="Compile the actual PandaCore station implementation")
 parser.add_argument("--cxx", default="clang++")
 args = parser.parse_args()
 root = Path(__file__).resolve().parents[1]
-core = root / "managed_components/derdeno__pandacore"
-source = (root / "src" / "wifi.cpp").read_text(encoding="utf-8")
+source = (core / "src/device_wifi.cpp").read_text(encoding="utf-8")
 constants = source[source.index("constexpr EventBits_t kGotIp"):source.index("EventGroupHandle_t wifi_events")]
 connect = source[source.index("// Station connection policy"):source.index("void start_mdns(")]
 station = source[source.index("void recover_from_access_point("):source.index("void wifi_task(")]
@@ -38,7 +37,7 @@ constexpr unsigned BIT0 = 1, BIT1 = 2, BIT2 = 4, BIT3 = 8;
 constexpr int ESP_OK = 0, ESP_ERR_WIFI_CONN = 1;
 constexpr bool pdTRUE = true, pdFALSE = false;
 constexpr TickType_t portMAX_DELAY = -1u;
-constexpr unsigned CONFIG_PANDA_WIFI_CONNECT_TIMEOUT_MS = 20000;
+constexpr unsigned CONFIG_PANDACORE_DEVICE_CONNECT_TIMEOUT_MS = 20000;
 constexpr TickType_t pdMS_TO_TICKS(unsigned ms) { return ms; }
 #define ESP_ERROR_CHECK(expression) assert((expression) == ESP_OK)
 #define ESP_LOGW(...) ((void)0)
@@ -131,7 +130,7 @@ void start_access_point(esp_netif_t *, wifi_mode_t next, bool wifi_started) {
 void start_mdns() { assert(mode == WIFI_MODE_STA); mdns_started = true; }
 void mdns_free() { assert(mdns_started); }
 void check_mdns_conflict() {}
-namespace pandadesk::api { void start() {} }
+namespace pandacore::device::api { void start() {} void open_backup_session() {} }
 
 constexpr int WIFI_IF_STA = 0;
 struct wifi_config_t { struct { char ssid[32], password[64]; unsigned channel; } sta; };
@@ -213,16 +212,13 @@ int main() {
 with tempfile.TemporaryDirectory(prefix="pandadesk-wifi-") as directory:
     temporary = Path(directory)
     test = temporary / "test.cpp"
-    flags = []
-    shared = ""
-    if args.pandacore:
-        for header in ("freertos/FreeRTOS.h", "freertos/event_groups.h", "freertos/task.h", "esp_wifi.h"):
-            stub = temporary / header
-            stub.parent.mkdir(parents=True, exist_ok=True)
-            stub.write_text("", encoding="utf-8")
-        flags = [f"-I{temporary}", f"-I{core / 'include'}"]
-        shared = '\n#define CONFIG_PANDACORE_WIFI_STATION 1\n'
-        shared += f'#include "{(core / "src" / "wifi_station.cpp").as_posix()}"\n'
+    for header in ("freertos/FreeRTOS.h", "freertos/event_groups.h", "freertos/task.h", "esp_wifi.h"):
+        stub = temporary / header
+        stub.parent.mkdir(parents=True, exist_ok=True)
+        stub.write_text("", encoding="utf-8")
+    flags = [f"-I{temporary}", f"-I{core / 'include'}"]
+    shared = '\n#define CONFIG_PANDACORE_WIFI_STATION 1\n'
+    shared += f'#include "{(core / "src" / "wifi_station.cpp").as_posix()}"\n'
     test.write_text(harness + constants + mocks + shared + connect + station + trial + checks, encoding="utf-8")
     executable = test.with_suffix(".exe")
     if Path(args.cxx).stem.lower() == "cl":

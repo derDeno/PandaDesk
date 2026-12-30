@@ -30,8 +30,12 @@ instructions and troubleshooting.
 | Install over USB | `pandadesk-v<version>-full.bin` | Flash at address `0x0`. Flashing the full image clears saved settings. |
 | Update from the web interface | `pandadesk-v<version>-ota.bin` | Open **Settings → Firmware update**, select the file, and choose **Upload and install**. Keep the device powered through the restart. |
 
-The browser update installs the application and web interface together and
-keeps your settings.
+**Settings → Firmware update** shows the installed version and the latest
+published GitHub version. Choose **Check for updates** to refresh the listing.
+When a compatible OTA image is available, choose **Update** or **Reinstall**
+to review the release notes before confirming. You can also upload an OTA
+file manually. Both methods update the application and web interface together
+and keep your settings.
 
 The web interface and Wi-Fi setup offer German and English. The browser
 language sets the initial choice, with English as fallback.
@@ -48,7 +52,25 @@ pio run -e pandadesk-c6
 Both firmware files are written to `.pio/build/pandadesk-c6/`. To build and
 install directly over USB, run `pio run -e pandadesk-c6 -t upload`.
 
-The firmware pins `derdeno/pandacore` to `0.12.0` from the ESP Component Registry in `src/idf_component.yml`.
+PandaDesk pins `derdeno/pandacore` to 0.14.0 from the ESP Component Registry
+in `src/idf_component.yml`. Build once before running the host tests so the
+managed components are installed.
+
+PandaCore owns setup, Wi-Fi recovery, logs, diagnostics, HTTP, OTA, MQTT and
+Home Assistant discovery. PandaDesk supplies the desk protocols, board pins,
+LED behavior, settings validation, commands, state and entity descriptions.
+
+## Back up and restore settings
+
+Open **Settings → Device settings** on a trusted network. After the first
+Wi-Fi connection at boot the USB console prints a one-hour token at 115200 baud.
+Enter it to download a JSON file or restore a saved file. Download also saves
+a snapshot on the device. Restart after restoring a profile. Backups include
+the desk profile and model, height limits and LED brightness. Wi-Fi and MQTT
+credentials stay on the device. The token protects backup and restore only.
+The existing local API and MQTT access behavior is unchanged.
+
+## Firmware and hardware information
 
 Home Assistant MQTT discovery includes the running firmware version, the PCB serial number
 and revision when provisioned, and a link to the device's web interface. The firmware update

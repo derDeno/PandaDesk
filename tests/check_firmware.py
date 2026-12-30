@@ -1,5 +1,6 @@
 """Verify the USB full image and OTA app image after building PandaDesk."""
 from pathlib import Path
+from core_path import core
 import argparse
 import struct
 import zlib
@@ -47,7 +48,7 @@ while (cursor := app.find(b"\x1f\x8b\x08", cursor)) != -1:
         pass
     cursor += 3
 project_web = root / "web"
-package_web = root / "managed_components/derdeno__pandacore/web"
+package_web = core / "web"
 for name in (project_web / "assets.txt").read_text(encoding="utf-8").splitlines():
     asset = package_web / name[1:] if name.startswith("@") else project_web / name
     assert asset.read_bytes() in assets, name

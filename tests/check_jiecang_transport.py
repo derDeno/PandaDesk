@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+from core_path import core
 import shlex
 import subprocess
 import tempfile
@@ -23,7 +24,7 @@ with tempfile.TemporaryDirectory(prefix="pandadesk-jiecang-") as directory:
              if compiler in ("cl", "cl.exe") else ["-std=c++17", "-Wall", "-Wextra", "-o", str(executable)])
     subprocess.run([
         compiler, *flags, *shlex.split(os.environ.get("CXXFLAGS", "")),
-        f"-I{temporary}", f"-I{firmware / 'include'}",
+        f"-I{temporary}", f"-I{core / 'include'}", f"-I{core / 'src'}", f"-I{firmware / 'include'}",
         str(firmware / "tests/jiecang_transport_test.cpp"),
         str(firmware / "src/jiecang_rj12.cpp"),
     ], cwd=temporary, check=True)
