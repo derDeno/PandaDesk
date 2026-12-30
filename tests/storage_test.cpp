@@ -90,9 +90,14 @@ esp_err_t nvs_set_u8(nvs_handle_t handle, const char *key, uint8_t value) { retu
 esp_err_t nvs_set_u16(nvs_handle_t handle, const char *key, uint16_t value) { return set(handle, key, value); }
 
 #ifdef CONFIG_PANDACORE_STORAGE
-// The pilot must never access the blob API for legacy PandaDesk settings.
-esp_err_t nvs_get_blob(nvs_handle_t, const char *, void *, size_t *) { assert(false); return ESP_FAIL; }
-esp_err_t nvs_set_blob(nvs_handle_t, const char *, const void *, size_t) { assert(false); return ESP_FAIL; }
+esp_err_t nvs_get_blob(nvs_handle_t h, const char *key, void *data, size_t *size) {
+  assert(opened == "pc_backup");
+  return nvs_get_str(h, key, static_cast<char *>(data), size);
+}
+esp_err_t nvs_set_blob(nvs_handle_t h, const char *key, const void *data, size_t size) {
+  assert(opened == "pc_backup" && size == std::strlen(static_cast<const char *>(data)) + 1);
+  return nvs_set_str(h, key, static_cast<const char *>(data));
+}
 #include "storage.cpp"
 #endif
 
@@ -119,7 +124,9 @@ const char *captive_portal_url() { return nullptr; }
 bool test_credentials(const char *, const char *) { return true; }
 }
 namespace api {
-struct httpd_req_t { const char *body; };
+struct httpd_req_t { const char *body; size_t content_len; };
+struct { const char *project_name = "pandadesk_v2"; } description;
+auto esp_app_get_description() { return &description; }
 std::string response;
 
 bool receive_body(httpd_req_t *request, char *out, size_t capacity) {
@@ -211,5 +218,24 @@ int main() {
   assert(!wifi::load_credentials(true, credentials));
   assert(wifi_settings_get_handler(&request) == 200);
   assert(response == R"({"ssid":"","password_configured":false})");
+  fail_commit = false;
+  assert(download_handler(&request) == 404);
+  assert(backup_handler(&request) == 200);
+  assert(download_handler(&request) == 200);
+  const auto saved = response;
+  assert(saved.find("password") == std::string::npos && saved.find("hostname") == std::string::npos);
+  stored["device"]["led_brightness"] = uint8_t{17};
+  auto bad = saved;
+  bad.replace(bad.find("pandadesk_v2"), 12, "wrong_device");
+  request = {bad.c_str(), bad.size()};
+  assert(restore_handler(&request) == 400 && load_led_brightness(true) == 17);
+  bad = saved;
+  bad.replace(bad.find("66.5"), 4, "199");
+  request = {bad.c_str(), bad.size()};
+  assert(restore_handler(&request) == 400 && load_led_brightness(true) == 17);
+  request = {saved.c_str(), saved.size()};
+  assert(restore_handler(&request) == 200 && stored.at("device") == updated_device);
+  stored["pc_backup"]["settings"] = std::string("{}");
+  assert(download_handler(&request) == 500);
   puts("Storage checks passed: legacy keys and types, typed writes, and existing HTTP responses.");
 }

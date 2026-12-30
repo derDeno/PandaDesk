@@ -1,13 +1,15 @@
 """Host checks of actual DHCP/mDNS logic with mocked MAC/mDNS (requires clang++)."""
 
 from pathlib import Path
+from core_path import core
 import subprocess
 import tempfile
 
 
 root = Path(__file__).resolve().parents[1]
-source = (root / "src" / "wifi.cpp").read_text(encoding="utf-8")
-names = source[source.index("constexpr char kMdnsHostname"):source.index("char g_portal_url")]
+source = (core / "src/device_wifi.cpp").read_text(encoding="utf-8")
+names = 'const char *device_name = "PandaDesk", *mdns_hostname = "pandadesk";\n'
+names += source[source.index("char g_dhcp_hostname"):source.index("char g_portal_url")]
 initialize = source[source.index("void initialize_hostnames("):source.index("void event_handler(")]
 mdns = source[source.index("void start_mdns("):source.index("void serve_dns(")]
 harness = r"""

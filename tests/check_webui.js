@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const html = fs.readFileSync(path.join(__dirname, '../web/index.html'), 'utf8');
-const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+const script = require('./shared_web').pageScript(html);
 const elements = new Map([...html.matchAll(/id="([^"]+)"/g)].map(([, id]) => [
   `#${id}`, {textContent: '', hidden: true, value: '', disabled: false, checked: false, files: [],
     replaceChildren(...options) { this.options = options; this.value = options[0]?.value || ''; },
@@ -904,7 +904,7 @@ assert(!html.includes('id="command-message"'), 'Command feedback uses the shared
   }
   assert(markupFor('settings').includes('id="restart-device"'));
   assert.match(html, /<dialog id="restart-dialog"[^>]*>[\s\S]*?id="restart-message"[\s\S]*?<\/dialog>/);
-  assert(html.includes("$('#restart-device').addEventListener('click', restartDevice)"));
+  assert(script.includes("$('#restart-device').addEventListener('click', restartDevice)"));
   for (const failure of ['server', 'network', 'unconfirmed']) {
     context.fetch = async () => {
       if (failure === 'network') throw new Error('Network unavailable');
@@ -949,5 +949,29 @@ assert(!html.includes('id="command-message"'), 'Command feedback uses the shared
   }
   assert.equal(timers.size, 0, 'The restart countdown must stop at zero');
   assert.equal(reloadCount, 2);
-  console.log('Web UI checks passed: tap/hold movement, pointer/keyboard/cancellation/command ordering, Info cards/diagnostics/snapshots, compact Home, logs/navigation/polling/pause/restarts/downloads, live desk/MQTT status, controls, save alerts, update progress, guarded uploads, restart dialog, failure recovery and five-second countdowns.');
+  const backupRequests = [];
+  const token = 'ab'.repeat(16);
+  context.fetch = async (path, options) => {
+    backupRequests.push([path, options.method, options.headers.Authorization]);
+    return {ok: true, blob: async () => new Blob(['{}'])};
+  };
+  element('#backup-token').value = token;
+  await run('transferBackup(false)');
+  assert.deepEqual(backupRequests, [
+    ['/api/v1/backup', 'POST', 'Bearer ' + token],
+    ['/api/v1/backup', 'GET', 'Bearer ' + token]
+  ]);
+  assert.equal(downloaded.name, 'pandadesk-settings.json');
+  assert.equal(element('#backup-token').value, '');
+  context.confirm = () => true;
+  element('#backup-token').value = token;
+  element('#backup-file').files = [{size: 513}];
+  await run('transferBackup(true)');
+  assert.equal(backupRequests.length, 2);
+  element('#backup-file').files = [{size: 200}];
+  await run('transferBackup(true, () => { globalThis.restored = true; })');
+  assert.equal(context.restored, true);
+  assert.deepEqual(backupRequests[2], ['/api/v1/restore', 'POST', 'Bearer ' + token]);
+  assert.equal(element('#backup-token').value, '');
+  console.log('Web UI checks passed: backup and restore, tap/hold movement, pointer/keyboard/cancellation/command ordering, Info cards/diagnostics/snapshots, compact Home, logs/navigation/polling/pause/restarts/downloads, live desk/MQTT status, controls, save alerts, update progress, guarded uploads, restart dialog, failure recovery and five-second countdowns.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

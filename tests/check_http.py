@@ -1,12 +1,12 @@
 """Exercise PandaDesk HTTP routing, request handling and OTA with ESP-IDF stubs."""
 import argparse
 from pathlib import Path
+from core_path import core
 import re
 import subprocess
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
-core = root / "managed_components/derdeno__pandacore"
 version = (root / "version.txt").read_text(encoding="utf-8").strip()
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--env", choices=("pandadesk-c6", "pandadesk-c6-pandacore"),
@@ -14,18 +14,33 @@ parser.add_argument("--env", choices=("pandadesk-c6", "pandadesk-c6-pandacore"),
 parser.add_argument("--cxx", default="clang++")
 args = parser.parse_args()
 build = root / ".pio" / "build" / args.env
-source = (root / "src/api.cpp").read_text(encoding="utf-8")
+desk = (root / "src/api.cpp").read_text(encoding="utf-8")
+source = (core / "src/device_http.cpp").read_text(encoding="utf-8")
+header = (core / "include/pandacore/device_http.hpp").read_text(encoding="utf-8")
 ota = source[source.index("esp_err_t firmware_update_handler"):source.index("esp_err_t wifi_scan_handler")]
 github_check = source[source.index("esp_err_t github_update_check_handler"):source.index("esp_err_t github_update_install_handler")]
-web = source[source.index("bool portal_host"):source.index("struct Route {")]
-json_response = source[source.index("esp_err_t send_json"):source.index("esp_err_t logs_handler")]
-request_body = source[source.index("bool receive_body"):source.index("bool parse_move_request")]
-route_start = source.index("struct Route {")
+web = source[source.index("bool portal_host"):source.index("Route routes[]")]
+json_response = source[source.index("esp_err_t send_json"):source.index("bool receive_body")]
+request_body = source[source.index("bool receive_body"):source.index("bool add_status")]
+route_start = source.index("Route routes[]")
 routing = source[route_start:source.index("}  // namespace\n", route_start)]
-start = source[source.index("void start()"):source.index("}  // namespace pandadesk::api")]
+start = source[source.index("void start()"):source.index("}  // namespace pandacore::device::api")]
+route_type = header[header.index("struct Route {"):header.index("struct Config {")]
+application = desk[desk.index("constexpr pandacore::device::api::Route"):desk.index("}  // namespace\n")].replace(
+    "pandacore::device::api::Route routes", "Route application_routes")
+profile = r"""
+struct {
+  const Route *routes = application_routes;
+  size_t count = std::size(application_routes);
+  const char *language_asset = "/desk-i18n.js";
+  bool allow_boot_mismatch = true;
+  const char *wrong_project_json = R"({"error":"not_pandadesk_firmware"})";
+} profile;
+namespace http = pandacore::http;
+"""
 stub_handlers = "\n".join(
     f"esp_err_t {handler}(httpd_req_t*) {{ return 200; }}"
-    for handler in re.findall(r'HTTP_(?:GET|POST), (\w+)\}', routing)
+    for handler in re.findall(r'HTTP_(?:GET|POST), (\w+)\}', routing + application)
     if handler not in {"firmware_update_handler", "github_update_check_handler", "webui_handler"}
 )
 
@@ -74,7 +89,7 @@ struct httpd_uri_t {
 httpd_handle_t server;
 std::vector<httpd_uri_t> registered;
 #if defined(CONFIG_PANDACORE_GITHUB_OTA) && defined(CONFIG_PANDACORE_HTTP)
-constexpr size_t route_count = 22;
+constexpr size_t route_count = 25;
 #else
 constexpr size_t route_count = 19;
 #endif
@@ -107,8 +122,12 @@ const esp_partition_t *esp_ota_get_running_partition() { return &active; }
 const esp_partition_t *esp_ota_get_boot_partition() { return selected; }
 const esp_partition_t *esp_ota_get_next_update_partition(void *) { return missing_slot ? nullptr : &slot; }
 enum esp_ota_img_states_t { ESP_OTA_IMG_PENDING_VERIFY };
-int esp_ota_get_state_partition(const esp_partition_t *, esp_ota_img_states_t *) { return -1; }
-int esp_ota_mark_app_valid_cancel_rollback() { return -1; }
+bool confirmed = false;
+int esp_ota_get_state_partition(const esp_partition_t *, esp_ota_img_states_t *state) {
+  *state = ESP_OTA_IMG_PENDING_VERIFY;
+  return confirmed ? ESP_FAIL : ESP_OK;
+}
+int esp_ota_mark_app_valid_cancel_rollback() { confirmed = true; return ESP_OK; }
 int esp_ota_mark_app_invalid_rollback_and_reboot() { return -1; }
 char image[0x400000];
 size_t length, cursor, written;
@@ -156,7 +175,7 @@ bool schedule_restart() {
 }
 const char *host = "example.org", *portal = "http://192.168.4.1/";
 namespace wifi { const char *captive_portal_url() { return portal; } }
-const uint8_t kPortal[]{1}, kIndex[]{2}, kFavicon[]{3}, kI18n[]{4}, kDeskI18n[]{5}, kReleaseNotes[]{6};
+const uint8_t kPortal[]{1}, kIndex[]{2}, kFavicon[]{3}, kI18n[]{4}, kDeskI18n[]{5}, kReleaseNotes[]{6}, kSetup[]{7}, kDevice[]{8}, kOtaJs[]{9}, kOtaCss[]{10};
 #include "pandacore/web_assets.hpp"
 namespace pandacore::web {
 const Asset *find(const char *path) {
@@ -166,6 +185,10 @@ const Asset *find(const char *path) {
     {"/favicon.svg", "image/svg+xml", kFavicon, sizeof(kFavicon)},
     {"/shared/i18n.js", "text/javascript; charset=utf-8", kI18n, sizeof(kI18n)},
     {"/desk-i18n.js", "text/javascript; charset=utf-8", kDeskI18n, sizeof(kDeskI18n)},
+    {"/shared/setup.js", "text/javascript; charset=utf-8", kSetup, sizeof(kSetup)},
+    {"/shared/device.js", "text/javascript; charset=utf-8", kDevice, sizeof(kDevice)},
+    {"/shared/ota.js", "text/javascript; charset=utf-8", kOtaJs, sizeof(kOtaJs)},
+    {"/shared/ota.css", "text/css; charset=utf-8", kOtaCss, sizeof(kOtaCss)},
     {"/shared/release-notes.js", "text/javascript; charset=utf-8", kReleaseNotes, sizeof(kReleaseNotes)},
   };
   for (const auto& asset : assets) {
@@ -184,8 +207,14 @@ int httpd_resp_send_custom_err(httpd_req_t *, const char *, const char *) {
 }
 void httpd_resp_set_type(httpd_req_t *, const char *type) { mime = type; }
 const char *content_type = "text/plain";
+const char *authorization = "";
+struct Sessions {
+  using Token = char[33];
+  bool valid(const char *token) { return !strcmp(token, "approved"); }
+} sessions;
 int httpd_req_get_hdr_value_str(httpd_req_t *, const char *name, char *out, size_t size) {
-  snprintf(out, size, "%s", !strcmp(name, "Content-Type") ? content_type : host);
+  snprintf(out, size, "%s", !strcmp(name, "Authorization") ? authorization :
+           !strcmp(name, "Content-Type") ? content_type : host);
   return ESP_OK;
 }
 void httpd_resp_set_status(httpd_req_t *, const char *status) {
@@ -296,10 +325,10 @@ int main(int argc, char **argv) {
 
   fail_registration = true;
   start();
-  assert(server == nullptr && registered.empty());
+  assert(server == nullptr && registered.empty() && !confirmed);
   fail_registration = false;
   start();
-  assert(server && registered.size() == route_count);
+  assert(server && registered.size() == route_count && confirmed);
   start();
   assert(registered.size() == route_count && !strcmp(registered.back().uri, "/*"));
   auto call = [](const char *path, httpd_method_t method) {
@@ -337,7 +366,15 @@ int main(int argc, char **argv) {
   assert(get("/shared/i18n.js") == 4 && mime == "text/javascript; charset=utf-8");
   assert(get("/desk-i18n.js") == 5 && mime == "text/javascript; charset=utf-8");
   assert(get("/api/missing") == 404);
+  assert(get("/shared/setup.js") == 7 && get("/shared/device.js") == 302);
+  authorization = "Bearer approved";
+  assert(call("/api/v1/backup", HTTP_GET) == 403);
   portal = nullptr;
+  assert(call("/api/v1/backup", HTTP_GET) == 200 && call("/api/v1/restore", HTTP_POST) == 200);
+  authorization = "Bearer invalid";
+  assert(call("/api/v1/backup", HTTP_POST) == 401);
+  authorization = "";
+  assert(call("/api/v1/backup", HTTP_GET) == 401 && call("/api/v1/restore", HTTP_POST) == 401);
 #if defined(CONFIG_PANDACORE_GITHUB_OTA) && defined(CONFIG_PANDACORE_HTTP)
   assert(call("/api/v1/update/github/check", HTTP_POST) == 415 && !force_check);
   content_type = "application/json";
@@ -346,6 +383,9 @@ int main(int argc, char **argv) {
   assert(call("/api/v1/state", HTTP_GET) == 200);
   assert(get("/") == 2 && get("/favicon.svg") == 3 && get("/api/missing") == 404);
   assert(get("/shared/i18n.js") == 4 && get("/desk-i18n.js") == 5);
+  assert(get("/shared/device.js") == 8);
+  assert(get("/shared/ota.js") == 9 && mime == "text/javascript; charset=utf-8" && gzip);
+  assert(get("/shared/ota.css") == 10 && mime == "text/css; charset=utf-8" && gzip);
   assert(get("/shared/release-notes.js") == 6 && mime == "text/javascript; charset=utf-8" && gzip);
   puts("HTTP checks passed: routes, setup restrictions, request bodies, JSON, WebUI and OTA.");
 }
@@ -354,7 +394,7 @@ with tempfile.TemporaryDirectory(prefix="pandadesk-http-") as directory:
     temporary = Path(directory)
     path = temporary / "http.cpp"
     flags = [f"-I{temporary}", f"-I{core / 'include'}"]
-    config = "".join(f"#define CONFIG_PANDACORE_{module} 1\n" for module in ("OTA", "HTTP", "GITHUB_OTA"))
+    config = "".join(f"#define CONFIG_PANDACORE_{module} 1\n" for module in ("OTA", "HTTP", "GITHUB_OTA", "WEB_ASSETS"))
     shared = """bool force_check;
 struct {
   bool installing() const { return false; }
@@ -363,6 +403,7 @@ struct {
     return 200;
   }
 } github_updates;
+auto &updates() { return github_updates; }
 """
     for header in ("esp_app_desc.h", "esp_err.h", "esp_image_format.h", "esp_ota_ops.h", "esp_partition.h",
                    "esp_http_server.h", "sdkconfig.h"):
@@ -371,7 +412,7 @@ struct {
         shared += f'\n#include "{(core / "src" / (module + ".cpp")).as_posix()}"\n'
     shared += 'pandacore::SystemInfo pandacore::system_info() { return {}; }\n'
     path.write_text("\n".join((config, harness, shared, json_response, request_body,
-                               github_check, ota, web, stub_handlers, routing, start, checks)), encoding="utf-8")
+                               route_type, stub_handlers, application, profile, github_check, ota, web, routing, start, checks)), encoding="utf-8")
     exe = path.with_suffix(".exe")
     if Path(args.cxx).stem.lower() == "cl":
         command = [args.cxx, "/nologo", "/EHsc", "/std:c++20", *flags, str(path), f"/Fe:{exe}"]

@@ -15,11 +15,11 @@
 #include "pandadesk/api.hpp"
 #include "pandadesk/jiecang_transport.hpp"
 #include "pandadesk/loctek_transport.hpp"
-#include "pandadesk/logs.hpp"
+#include "pandacore/logs.hpp"
 #include "pandadesk/mqtt.hpp"
 #include "pandadesk/pins.hpp"
 #include "pandadesk/status_led.hpp"
-#include "pandadesk/wifi.hpp"
+#include "pandacore/device_wifi.hpp"
 
 namespace {
 constexpr char kTag[] = "PandaDesk";
@@ -108,8 +108,8 @@ void led_task(void *) {
                                 pandadesk::loctek_transport::height_tenths_cm(&height);
     const auto level = pandadesk::status_led::level(
         static_cast<uint32_t>(esp_timer_get_time() / 1000), g_led_brightness.load(),
-        pandadesk::wifi::captive_portal_url() != nullptr,
-        pandadesk::wifi::connected(), desk_connected);
+        pandacore::device::wifi::captive_portal_url() != nullptr,
+        pandacore::device::wifi::connected(), desk_connected);
     ESP_ERROR_CHECK(ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, max_duty * level / 100));
     ESP_ERROR_CHECK(ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0));
     vTaskDelay(pdMS_TO_TICKS(25));
@@ -123,7 +123,7 @@ void pandadesk::status_led::set_brightness(uint8_t brightness) {
 }
 
 extern "C" void app_main() {
-  pandadesk::logs::start();
+  pandacore::logs::start_capture();
   initialize_safe_gpio();
   const esp_err_t nvs_result = nvs_flash_init();
   const bool nvs_available = nvs_result == ESP_OK;
@@ -131,7 +131,8 @@ extern "C" void app_main() {
   apply_led_brightness(load_led_brightness(nvs_available));
   ESP_LOGI(kTag, "Firmware %s booted", esp_app_get_description()->version);
   ESP_LOGI(kTag, "Desk transports start only for a supported saved profile/model");
-  pandadesk::wifi::start(nvs_available);
+  pandadesk::api::configure();
+  pandacore::device::wifi::start(nvs_available, "PandaDesk", "pandadesk");
   pandadesk::jiecang_transport::start_if_configured(nvs_available);
   pandadesk::loctek_transport::start_if_configured(nvs_available);
   pandadesk::mqtt::start();

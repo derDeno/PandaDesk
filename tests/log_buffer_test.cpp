@@ -1,11 +1,12 @@
 #include <cassert>
 #include <string>
 
-#include "pandadesk/logs.hpp"
+#include "pandacore/logs.hpp"
 
 int main() {
-  using namespace pandadesk::logs;
-  Buffer buffer;
+  using namespace pandacore::logs;
+  constexpr size_t kCapacity = 8192;
+  Buffer<kCapacity> buffer;
   char output[kCapacity];
   auto snapshot = buffer.read(0, output);
   assert(snapshot.next == 0 && snapshot.size == 0 && !snapshot.dropped);

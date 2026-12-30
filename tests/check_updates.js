@@ -4,9 +4,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const html = fs.readFileSync(path.join(__dirname, '../web/index.html'), 'utf8');
-const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
-const releaseNotesScript = fs.readFileSync(
-  path.join(__dirname, '../managed_components/derdeno__pandacore/web/shared/release-notes.js'), 'utf8');
+const script = require('./shared_web').pageScript(html);
+const releaseNotesScript = require('./shared_web').shared('release-notes.js');
+const otaScript = require('./shared_web').shared('ota.js');
 const api = 'https://api.github.com/repos/derDeno/PandaDesk/releases/latest';
 const deviceApi = '/api/v1/update/github';
 const releaseUrl = 'https://github.com/derDeno/PandaDesk/releases/tag/v2.1.0';
@@ -46,6 +46,33 @@ function page(payload = release, deviceRelease = null) {
     run('showDeviceStatus(state)');
   };
   return {context, run, state, element, timers, requests};
+}
+
+// Exercise the registry card with a minimal shadow DOM, separate from device.js's fallback controls.
+function mountCard(view) {
+  const {context, element, run} = view;
+  const nodes = new Map();
+  const root = {
+    set innerHTML(markup) {
+      for (const [, id] of markup.matchAll(/id="([^"]+)"/g)) {
+        nodes.set(id, {classList: {toggle() {}}, showModal() { this.open = true; }, close() { this.open = false; }});
+      }
+    },
+    getElementById: id => nodes.get(id),
+    querySelector: () => ({}), querySelectorAll: () => [], append() {}
+  };
+  const host = element('#ota-card');
+  host.attachShadow = () => host.shadowRoot = root;
+  for (const id of ['#firmware-update', '#updates-toast-link']) {
+    element(id).removeEventListener = element(id).addEventListener = () => {};
+  }
+  context.URL = URL;
+  context.document.currentScript = {src: 'http://pandadesk.local/shared/ota.js'};
+  context.document.createElement = () => ({});
+  context.MutationObserver = class { observe() {} };
+  vm.runInContext(otaScript, context);
+  run('bindFirmwareCard(Promise.resolve())');
+  return root.getElementById;
 }
 
 (async () => {
@@ -138,6 +165,31 @@ function page(payload = release, deviceRelease = null) {
     '## Änderungen', '', '- **Fixed** `device`', '- https://github.com/derDeno/PandaDesk/pull/10',
     '', '<aside>Plain HTML</aside>', '![Screenshot](https://example.com/image.png)'
   ].join('\n')};
+  assert(html.includes('src="shared/ota.js"'));
+  const view = page(release, {state: 'no_asset', published_tag: 'v3.0.0'});
+  view.state('2.0.6');
+  const card = mountCard(view);
+  await new Promise(setImmediate);
+  assert.equal(card('firmware-current').textContent, '2.0.6');
+  assert.equal(card('firmware-latest').textContent, 'v3.0.0');
+  assert.equal(card('github-install').hidden, true);
+  assert.equal(view.element('#firmware-update').hidden, true);
+  assert.equal(view.element('#ota-fallback').hidden, true);
+  view.context.fetch = async (url, options) => {
+    view.requests.push({url, options});
+    return {ok: true, json: async () => url.endsWith('/check') ? directOffer : {state: 'staged'}};
+  };
+  await card('github-refresh').onclick();
+  assert.equal(view.element('#firmware-update').hidden, false);
+  assert.equal(card('github-install').hidden, false);
+  card('github-install').onclick();
+  assert.equal(card('release-dialog').open, true);
+  assert.match(card('release-notes').innerHTML, /<h2>Änderungen<\/h2>/);
+  assert.equal(view.requests.length, 2);
+  await card('release-confirm').onclick();
+  assert.deepEqual(view.requests.map(r => r.url), [deviceApi, deviceApi + '/check', deviceApi, '/api/v1/device/restart']);
+  assert.equal(view.requests[2].options.body, directOffer.tag);
+
   for (const reinstall of [false, true]) {
     const direct = page(release, {...directOffer, reinstall});
     await direct.run('checkForUpdates()');
@@ -202,5 +254,5 @@ function page(payload = release, deviceRelease = null) {
   assert.equal(manual.element('#github-update-status').textContent, 'Firmware v3.1.0 is available');
   assert.match(html, /<label for="firmware-file"[^>]*>OTA file<\/label>\s*<p id="firmware-file-help"/);
   assert(!html.includes('v2.x.x-ota'));
-  console.log('Update checks passed: legacy notices, GitHub previews, manual checks, installation, polling and restart.');
+  console.log('Update checks passed: shared OTA card, incompatible releases, legacy notices, GitHub previews, manual checks, installation, polling and restart.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

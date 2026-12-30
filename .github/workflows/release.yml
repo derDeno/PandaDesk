@@ -35,12 +35,16 @@ jobs:
           node tests/check_portal.js
           python tests/check_firmware.py
           python tests/check_http.py
-          python tests/check_wifi_reconnect.py --pandacore
-          python tests/check_storage.py --pandacore
-          python tests/check_mqtt.py --pandacore
-          clang++ -std=c++17 -DPANDADESK_USE_CORE_DNS -Iinclude -Imanaged_components/derdeno__pandacore/include \
+          python tests/check_wifi_reconnect.py
+          python tests/check_storage.py
+          python tests/check_mqtt.py
+          clang++ -std=c++17 -Imanaged_components/derdeno__pandacore/include \
             tests/captive_dns_test.cpp managed_components/derdeno__pandacore/src/captive_dns.cpp -o .pio/captive_dns_test
           .pio/captive_dns_test
+          clang++ -std=c++17 -Imanaged_components/derdeno__pandacore/include tests/log_buffer_test.cpp -o .pio/log_buffer_test
+          .pio/log_buffer_test
+          python tests/check_hostname.py
+          python tests/check_jiecang_transport.py
 
       - name: Create draft release
         uses: softprops/action-gh-release@v2
