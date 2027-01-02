@@ -1,5 +1,7 @@
 # PandaDesk
 
+[Documentation](https://derdeno.github.io/PandaDesk/) · [Firmware releases](https://github.com/derDeno/PandaDesk/releases)
+
 PandaDesk is a hardware prototype that adds local Wi-Fi control to compatible
 height-adjustable desks. The built-in web interface shows desk height and status
 and lets you move the desk. Target heights, presets, and child lock depend on
@@ -8,7 +10,7 @@ the controller. The original handset can still be used with compatible inline se
 The board is designed for Jiecang RJ12, Jiecang/Jarvis RJ45, and Loctek/FlexiSpot
 RJ45 controllers. Check the exact controller and handset, wiring, and voltage
 limits before connecting the board.
-[Hardware and compatibility](https://github.com/derDeno/PandaDesk/wiki/Hardware-and-compatibility)
+[Hardware and compatibility](https://derdeno.github.io/PandaDesk/hardware/)
 
 ## Set up PandaDesk
 
@@ -20,7 +22,7 @@ limits before connecting the board.
    controller profile and height limits under **Settings → Desk settings**,
    save, and restart.
 
-See the [setup guide](https://github.com/derDeno/PandaDesk/wiki/Setup) for detailed
+See the [setup guide](https://derdeno.github.io/PandaDesk/setup/) for detailed
 instructions and troubleshooting.
 
 ## Install and update
@@ -82,15 +84,15 @@ Unavailable values are empty strings in the API and appear as a dash in the WebU
 
 ## Integrations
 
-- [Stream Deck](https://github.com/derDeno/PandaDesk/wiki/Stream-Deck-plugin)
-- [Home Assistant and MQTT](https://github.com/derDeno/PandaDesk/wiki/Home-Assistant-and-MQTT)
-- [Local HTTP API](https://github.com/derDeno/PandaDesk/wiki/HTTP-API)
+- [Stream Deck](https://derdeno.github.io/PandaDesk/stream-deck/)
+- [Home Assistant and MQTT](https://derdeno.github.io/PandaDesk/home-assistant/)
+- [Local HTTP API](https://derdeno.github.io/PandaDesk/http-api/)
 
 ## Contributing
 
 Compatibility reports and desk profiles are welcome. Include the exact
 controller and handset models in your report.
-[Contribution guide](https://github.com/derDeno/PandaDesk/wiki/Firmware-architecture#contributing)
+[Contribution guide](https://derdeno.github.io/PandaDesk/firmware/#contributing)
 
 ## License
 
