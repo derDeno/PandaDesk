@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en" dir="ltr" class="docs-wrapper plugin-docs plugin-id-default docs-version-current docs-doc-page docs-doc-id-firmware" data-has-hydrated="false">
+<head>
+<meta charset="UTF-8">
+<meta name="generator" content="Docusaurus v3.10.2">
+<title data-rh="true">Firmware architecture | PandaDesk Docs</title><meta data-rh="true" name="viewport" content="width=device-width,initial-scale=1"><meta data-rh="true" name="twitter:card" content="summary_large_image"><meta data-rh="true" property="og:url" content="https://derdeno.github.io/PandaDesk/firmware/"><meta data-rh="true" property="og:locale" content="en"><meta data-rh="true" name="docusaurus_locale" content="en"><meta data-rh="true" name="docsearch:language" content="en"><meta data-rh="true" name="docusaurus_version" content="current"><meta data-rh="true" name="docusaurus_tag" content="docs-default-current"><meta data-rh="true" name="docsearch:version" content="current"><meta data-rh="true" name="docsearch:docusaurus_tag" content="docs-default-current"><meta data-rh="true" property="og:title" content="Firmware architecture | PandaDesk Docs"><meta data-rh="true" name="description" content="Build from source"><meta data-rh="true" property="og:description" content="Build from source"><link data-rh="true" rel="icon" href="/PandaDesk/icon.svg"><link data-rh="true" rel="canonical" href="https://derdeno.github.io/PandaDesk/firmware/"><link data-rh="true" rel="alternate" href="https://derdeno.github.io/PandaDesk/firmware/" hreflang="en"><link data-rh="true" rel="alternate" href="https://derdeno.github.io/PandaDesk/firmware/" hreflang="x-default"><script data-rh="true" type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Firmware architecture","item":"https://derdeno.github.io/PandaDesk/firmware"}]}</script><link rel="stylesheet" href="/PandaDesk/assets/css/styles.335f311e.css">
+<script src="/PandaDesk/assets/js/runtime~main.7326a97d.js" defer="defer"></script>
+<script src="/PandaDesk/assets/js/main.df1292a2.js" defer="defer"></script>
+</head>
+<body>
+<svg style="display: none;"><defs>
+<symbol id="theme-svg-external-link" viewBox="0 0 24 24"><path fill="currentColor" d="M21 13v10h-21v-19h12v2h-10v15h17v-8h2zm3-12h-10.988l4.035 4-6.977 7.07 2.828 2.828 6.977-7.07 4.125 4.172v-11z"/></symbol>
+</defs></svg>
+<script>!function(){var t=function(){try{return new URLSearchParams(window.location.search).get("docusaurus-theme")}catch(t){}}()||function(){try{return window.localStorage.getItem("theme")}catch(t){}}();document.documentElement.setAttribute("data-theme",t||"dark"),document.documentElement.setAttribute("data-theme-choice",t||"dark")}(),function(){try{const c=new URLSearchParams(window.location.search).entries();for(var[t,e]of c)if(t.startsWith("docusaurus-data-")){var a=t.replace("docusaurus-data-","data-");document.documentElement.setAttribute(a,e)}}catch(t){}}()</script><div id="__docusaurus"><link rel="preload" as="image" href="/PandaDesk/icon.svg"><div role="region" aria-label="Skip to main content"><a class="skipToContent_fXgn" href="#__docusaurus_skipToContent_fallback">Skip to main content</a></div><nav aria-label="Main" class="theme-layout-navbar navbar navbar--fixed-top"><div class="navbar__inner"><div class="theme-layout-navbar-left navbar__items"><button aria-label="Toggle navigation bar" aria-expanded="false" class="navbar__toggle clean-btn" type="button"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><path stroke="currentColor" stroke-linecap="round" stroke-miterlimit="10" stroke-width="2" d="M4 7h22M4 15h22M4 23h22"></path></svg></button><a class="navbar__brand" href="/PandaDesk/"><div class="navbar__logo"><img src="/PandaDesk/icon.svg" alt="" class="themedComponent_mlkZ themedComponent--light_NVdE"><img src="/PandaDesk/icon.svg" alt="" class="themedComponent_mlkZ themedComponent--dark_xIcU"></div><b class="navbar__title text--truncate">PandaDesk</b></a><a aria-current="page" class="navbar__item navbar__link navbar__link--active" href="/PandaDesk/">Docs</a></div><div class="theme-layout-navbar-right navbar__items navbar__items--right"><a href="https://github.com/derDeno/PandaDesk/releases" target="_blank" rel="noopener noreferrer" class="navbar__item navbar__link">Releases<svg width="13.5" height="13.5" aria-label="(opens in new tab)" class="iconExternalLink_nPIU"><use href="#theme-svg-external-link"></use></svg></a><a href="https://github.com/derDeno/PandaDesk" target="_blank" rel="noopener noreferrer" class="navbar__item navbar__link">GitHub<svg width="13.5" height="13.5" aria-label="(opens in new tab)" class="iconExternalLink_nPIU"><use href="#theme-svg-external-link"></use></svg></a><div class="toggle_vylO colorModeToggle_DEke"><button class="clean-btn toggleButton_gllP toggleButtonDisabled_aARS" type="button" disabled="" title="system mode" aria-label="Switch between dark and light mode (currently system mode)"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" class="toggleIcon_g3eP lightToggleIcon_pyhR"><path fill="currentColor" d="M12,9c1.65,0,3,1.35,3,3s-1.35,3-3,3s-3-1.35-3-3S10.35,9,12,9 M12,7c-2.76,0-5,2.24-5,5s2.24,5,5,5s5-2.24,5-5 S14.76,7,12,7L12,7z M2,13l2,0c0.55,0,1-0.45,1-1s-0.45-1-1-1l-2,0c-0.55,0-1,0.45-1,1S1.45,13,2,13z M20,13l2,0c0.55,0,1-0.45,1-1 s-0.45-1-1-1l-2,0c-0.55,0-1,0.45-1,1S19.45,13,20,13z M11,2v2c0,0.55,0.45,1,1,1s1-0.45,1-1V2c0-0.55-0.45-1-1-1S11,1.45,11,2z M11,20v2c0,0.55,0.45,1,1,1s1-0.45,1-1v-2c0-0.55-0.45-1-1-1C11.45,19,11,19.45,11,20z M5.99,4.58c-0.39-0.39-1.03-0.39-1.41,0 c-0.39,0.39-0.39,1.03,0,1.41l1.06,1.06c0.39,0.39,1.03,0.39,1.41,0s0.39-1.03,0-1.41L5.99,4.58z M18.36,16.95 c-0.39-0.39-1.03-0.39-1.41,0c-0.39,0.39-0.39,1.03,0,1.41l1.06,1.06c0.39,0.39,1.03,0.39,1.41,0c0.39-0.39,0.39-1.03,0-1.41 L18.36,16.95z M19.42,5.99c0.39-0.39,0.39-1.03,0-1.41c-0.39-0.39-1.03-0.39-1.41,0l-1.06,1.06c-0.39,0.39-0.39,1.03,0,1.41 s1.03,0.39,1.41,0L19.42,5.99z M7.05,18.36c0.39-0.39,0.39-1.03,0-1.41c-0.39-0.39-1.03-0.39-1.41,0l-1.06,1.06 c-0.39,0.39-0.39,1.03,0,1.41s1.03,0.39,1.41,0L7.05,18.36z"></path></svg><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" class="toggleIcon_g3eP darkToggleIcon_wfgR"><path fill="currentColor" d="M9.37,5.51C9.19,6.15,9.1,6.82,9.1,7.5c0,4.08,3.32,7.4,7.4,7.4c0.68,0,1.35-0.09,1.99-0.27C17.45,17.19,14.93,19,12,19 c-3.86,0-7-3.14-7-7C5,9.07,6.81,6.55,9.37,5.51z M12,3c-4.97,0-9,4.03-9,9s4.03,9,9,9s9-4.03,9-9c0-0.46-0.04-0.92-0.1-1.36 c-0.98,1.37-2.58,2.26-4.4,2.26c-2.98,0-5.4-2.42-5.4-5.4c0-1.81,0.89-3.42,2.26-4.4C12.92,3.04,12.46,3,12,3L12,3z"></path></svg><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" class="toggleIcon_g3eP systemToggleIcon_QzmC"><path fill="currentColor" d="m12 21c4.971 0 9-4.029 9-9s-4.029-9-9-9-9 4.029-9 9 4.029 9 9 9zm4.95-13.95c1.313 1.313 2.05 3.093 2.05 4.95s-0.738 3.637-2.05 4.95c-1.313 1.313-3.093 2.05-4.95 2.05v-14c1.857 0 3.637 0.737 4.95 2.05z"></path></svg></button></div><div class="navbarSearchContainer_Bca1"><div class="navbar__search searchBarContainer_NW3z" dir="ltr"><svg aria-hidden="true" class="searchIcon_T3tP" focusable="false" viewBox="0 0 16 16"><path fill="currentColor" d="M6.02945 10.20327a4.17382 4.17382 0 1 1 4.17382-4.17382 4.15609 4.15609 0 0 1-4.17382 4.17382Zm9.69195 4.2199-4.8225-4.82338A5.88021 5.88021 0 0 0 12.058 6.02856 6.00467 6.00467 0 1 0 9.59979 10.8989l4.82338 4.82338a.89729.89729 0 0 0 1.29912 0 .89749.89749 0 0 0-.00087-1.29909Z"></path></svg><input placeholder="Search" aria-label="Search" class="navbar__search-input searchInput_YFbd" value=""><div class="loadingRing_RJI3 searchBarLoadingRing_YnHq"><div></div><div></div><div></div><div></div></div></div></div></div></div><div role="presentation" class="navbar-sidebar__backdrop"></div></nav><div id="__docusaurus_skipToContent_fallback" class="theme-layout-main main-wrapper mainWrapper_z2l0"><div class="docsWrapper_hBAB"><button aria-label="Scroll back to top" class="clean-btn theme-back-to-top-button backToTopButton_sjWU" type="button"></button><div class="docRoot_UBD9"><aside class="theme-doc-sidebar-container docSidebarContainer_YfHR"><div class="sidebarViewport_aRkj"><div class="sidebar_njMd"><nav aria-label="Docs sidebar" class="menu thin-scrollbar menu_SIkG"><ul class="theme-doc-sidebar-menu menu__list"><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class="menu__link" href="/PandaDesk/"><span class="linkLabel_WmDU">Overview</span></a></li><li class="theme-doc-sidebar-item-category theme-doc-sidebar-item-category-level-1 menu__list-item"><div class="menu__list-item-collapsible"><a class="categoryLink_byQd menu__link menu__link--sublist menu__link--sublist-caret" role="button" aria-expanded="true" href="/PandaDesk/hardware/"><span class="categoryLinkLabel_W154">Getting started</span></a></div><ul class="menu__list"><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-2 menu__list-item"><a class="menu__link" tabindex="0" href="/PandaDesk/hardware/"><span class="linkLabel_WmDU">Hardware and compatibility</span></a></li><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-2 menu__list-item"><a class="menu__link" tabindex="0" href="/PandaDesk/installation/"><span class="linkLabel_WmDU">Install over USB</span></a></li><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-2 menu__list-item"><a class="menu__link" tabindex="0" href="/PandaDesk/setup/"><span class="linkLabel_WmDU">Wi-Fi and desk setup</span></a></li></ul></li><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class="menu__link" href="/PandaDesk/web-ui/"><span class="linkLabel_WmDU">Web interface and updates</span></a></li><li class="theme-doc-sidebar-item-category theme-doc-sidebar-item-category-level-1 menu__list-item"><div class="menu__list-item-collapsible"><a class="categoryLink_byQd menu__link menu__link--sublist menu__link--sublist-caret" role="button" aria-expanded="true" href="/PandaDesk/stream-deck/"><span class="categoryLinkLabel_W154">Integrations</span></a></div><ul class="menu__list"><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-2 menu__list-item"><a class="menu__link" tabindex="0" href="/PandaDesk/stream-deck/"><span class="linkLabel_WmDU">Stream Deck plugin</span></a></li><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-2 menu__list-item"><a class="menu__link" tabindex="0" href="/PandaDesk/home-assistant/"><span class="linkLabel_WmDU">Home Assistant and MQTT</span></a></li><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-2 menu__list-item"><a class="menu__link" tabindex="0" href="/PandaDesk/http-api/"><span class="linkLabel_WmDU">HTTP API</span></a></li></ul></li><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class="menu__link menu__link--active" aria-current="page" href="/PandaDesk/firmware/"><span class="linkLabel_WmDU">Firmware architecture</span></a></li></ul></nav></div></div></aside><main class="docMainContainer_TBSr"><div class="container padding-top--md padding-bottom--lg"><div class="row"><div class="col docItemCol_VOVn"><div class="docItemContainer_Djhp"><article><nav class="theme-doc-breadcrumbs breadcrumbsContainer_Z_bl" aria-label="Breadcrumbs"><ul class="breadcrumbs"><li class="breadcrumbs__item"><a aria-label="Home page" class="breadcrumbs__link" href="/PandaDesk/"><svg viewBox="0 0 24 24" class="breadcrumbHomeIcon_YNFT"><path d="M10 19v-5h4v5c0 .55.45 1 1 1h3c.55 0 1-.45 1-1v-7h1.7c.46 0 .68-.57.33-.87L12.67 3.6c-.38-.34-.96-.34-1.34 0l-8.36 7.53c-.34.3-.13.87.33.87H5v7c0 .55.45 1 1 1h3c.55 0 1-.45 1-1z" fill="currentColor"></path></svg></a></li><li class="breadcrumbs__item breadcrumbs__item--active"><span class="breadcrumbs__link">Firmware architecture</span></li></ul></nav><div class="tocCollapsible_ETCw theme-doc-toc-mobile tocMobile_ITEo"><button type="button" class="clean-btn tocCollapsibleButton_TO0P">On this page</button></div><div class="theme-doc-markdown markdown"><header><h1>Firmware architecture</h1></header>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id="build-from-source">Build from source<a href="#build-from-source" class="hash-link" aria-label="Direct link to Build from source" title="Direct link to Build from source" translate="no">​</a></h2>
+<p>Install PlatformIO and run the following in the firmware directory containing
+<code>platformio.ini</code>.</p>
+<div class="language-sh codeBlockContainer_Ckt0 theme-code-block" style="--prism-color:#bfc7d5;--prism-background-color:#292d3e"><div class="codeBlockContent_QJqH"><pre tabindex="0" class="prism-code language-sh codeBlock_bY9V thin-scrollbar" style="color:#bfc7d5;background-color:#292d3e"><code class="codeBlockLines_e6Vv"><div class="token-line" style="color:#bfc7d5"><span class="token plain">pio run -e pandadesk-c6</span><br></div></code></pre></div></div>
+<p>Both images appear in <code>.pio/build/pandadesk-c6/</code>. To install directly over
+USB, run <code>pio run -e pandadesk-c6 -t upload</code>. Build once before running
+the host checks so PlatformIO can install the managed components.</p>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id="firmware-and-web-assets">Firmware and web assets<a href="#firmware-and-web-assets" class="hash-link" aria-label="Direct link to Firmware and web assets" title="Direct link to Firmware and web assets" translate="no">​</a></h2>
+<p>PandaDesk uses <a href="https://components.espressif.com/components/derdeno/pandacore/versions/0.15.0" target="_blank" rel="noopener noreferrer" class="">PandaCore 0.15.0</a>
+for Wi-Fi, HTTP, updates, logs, storage, MQTT and Home Assistant discovery.
+PandaDesk provides the desk profiles, transport drivers, controls and status reporting.</p>
+<p>The build reads the version from <code>version.txt</code>. PandaCore embeds the files
+listed in <code>web/assets.txt</code>, including the shared scripts and styles.
+<code>pack.py</code> packages the application for USB installation and over-the-air updates.</p>
+<p>The <a class="" href="/PandaDesk/installation/">USB full image</a> includes the
+bootloader, partition table, initial OTA data and application. The OTA file
+contains the application with its embedded UI. The updater checks the app
+descriptor and streams the application into the inactive slot. ESP-IDF validates
+it before boot selection. OTA preserves NVS, the partition table and the bootloader.</p>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id="jiecang-rj12-saved-presets">Jiecang RJ12 saved presets<a href="#jiecang-rj12-saved-presets" class="hash-link" aria-label="Direct link to Jiecang RJ12 saved presets" title="Direct link to Jiecang RJ12 saved presets" translate="no">​</a></h2>
+<p>The web UI provides Recall and Save controls for the desk&#x27;s native memory slots
+1–4. Save overwrites the selected desk memory with the current position.
+<code>capabilities.presets</code> becomes true only for a ready RJ12 transport that has
+received a memory report. Other transports retain <code>false</code>.
+<code>state.presets</code> contains four heights in cm. Unset, unknown, or unconvertible
+heights are <code>null</code>. The existing conservative raw-height conversion applies.</p>
+<p>Send <code>POST /api/v1/commands/preset</code> with a nonempty <code>request_id</code> (up to 64 bytes),
+integer <code>preset</code> from 1 to 4, and <code>operation</code> equal to <code>recall</code> or <code>save</code>.
+HTTP 202 with <code>accepted: true</code> indicates a queued command. Check the controller report to confirm the result.
+Both operations reject a reported child lock with HTTP 409 / <code>child_locked</code>.
+Unsupported controllers return 409 / <code>presets_unavailable</code>. Empty or unreadable
+recalls return 409 / <code>preset_unavailable</code>. Recall also enforces the configured
+height limits (400 / <code>height_out_of_range</code>), including before UART transmission
+if a handset has changed the cached slot while the command was queued.</p>
+<p>Recall uses native <code>0x05</code>, <code>0x06</code>, <code>0x27</code>, <code>0x28</code> commands. Save uses <code>0x03</code>,
+<code>0x04</code>, <code>0x25</code>, <code>0x26</code>. Saving invalidates the cached slot and requests settings
+readback without inventing a saved height. Handset memory saves also trigger
+readback. Preset commands use the existing command generation so Stop cancels
+queued commands. The controller&#x27;s own memory movement mode is preserved.</p>
+<p>To check the codec, compile <code>tests/jiecang_preset_test.cpp</code> with
+<code>src/jiecang_rj12.cpp</code> and <code>-std=c++17 -Iinclude</code>, then run the executable.
+Web UI and Stream Deck tests cover request modes, disabled controls, height
+limits, child lock, and Stop ordering. Native preset operation still needs
+hardware qualification.</p>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id="jiecang-rj12-child-lock">Jiecang RJ12 child lock<a href="#jiecang-rj12-child-lock" class="hash-link" aria-label="Direct link to Jiecang RJ12 child lock" title="Direct link to Jiecang RJ12 child lock" translate="no">​</a></h2>
+<p>The RJ12 transport reads child-lock status using <code>F1 F1 1F 01 00 20 7E</code>
+once at startup, on valid height-report activity (at most once every three
+seconds), and for explicit Lock/Unlock actions. It does not query an idle desk because
+those queries wake the handset and prevent standby. Browser status polling
+only reads the cached controller state. The zero parameter only queries the state.
+Validated controller replies
+with opcode <code>0x1F</code> and payload <code>0</code> or <code>1</code> supply <code>/api/v1/state.locked</code>.
+Until a valid reply arrives, the API returns <code>null</code> and the web UI displays
+<code>Unavailable</code>. Other transports retain that fallback. The <code>child_lock</code>
+capability becomes true for a ready RJ12 desk that reports its lock state.</p>
+<p>The web UI&#x27;s Lock desk / Unlock desk button sends
+<code>POST /api/v1/commands/child-lock</code> with a <code>request_id</code> and boolean <code>locked</code>.
+The firmware queries the current state first, sends the <code>0x1F</code> parameter-1
+toggle only if a change is needed, and waits for a controller report confirming
+the requested state. Repeating a request does not toggle an already-matching
+state. The API returns 200 with the confirmed <code>locked</code> value, or 504 if a query
+or confirmation times out. An uncertain toggle is never retried automatically.
+Frames use the existing UART command queue. One asynchronous HTTP worker waits
+for replies, leaving both the UART owner and HTTP server available for movement,
+status and STOP handling. Concurrent lock changes return 409 while it is busy.
+While locked, the web UI disables Up, Down and the target-height controls.
+The shared Jiecang transport also rejects HTTP/MQTT movement requests and drops
+queued movement frames if a lock is reported before transmission. HTTP returns
+409 with <code>child_locked</code>. Stop and Unlock remain available.</p>
+<p>Read-only queries and both reply values were verified over USB with the
+Maidesite MDS36DR on 2026-11-02, comparing the response against the handset&#x27;s
+locked/unlocked display. The handset did not broadcast those changes, so a
+handset-only lock change with no height traffic leaves the last confirmed state
+visible until desk activity or an explicit web lock/unlock action refreshes it.
+The startup reply also allows connection detection without desk movement.
+Lock/unlock commands, repeated and concurrent requests, and invalid-payload
+rejection were verified on the same Maidesite MDS36DR on 2026-11-03.</p>
+<p>Run <code>python tests/check_child_lock_device.py http://pandadesk.local</code> against a
+connected desk to check lock/unlock, repeated requests and payload validation.
+This hardware check changes the lock and restores its initial state afterward.</p>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id="scheduling-and-desk-latency">Scheduling and desk latency<a href="#scheduling-and-desk-latency" class="hash-link" aria-label="Direct link to Scheduling and desk latency" title="Direct link to Scheduling and desk latency" translate="no">​</a></h2>
+<p>The ESP32-C6 has one application core (<code>CONFIG_FREERTOS_UNICORE</code>). Its LP core
+cannot run a second ordinary FreeRTOS application task. Desk and network tasks
+therefore share the application core instead of being pinned to separate cores.</p>
+<p>Jiecang TX/handset and Loctek controller/handset tasks run at priority 19. Their
+UART/queue waits release the CPU when idle. This preempts the TCP/IP task (18),
+HTTP/Wi-Fi management/DNS tasks (5), and MQTT management (4), while leaving the
+Wi-Fi driver (23), system events (20), and system timer (22) above the desk tasks.
+Transport initialization remains at priority 6. This follows Espressif&#x27;s
+<a href="https://docs.espressif.com/projects/esp-idf/en/stable/esp32c6/api-guides/performance/speed.html#choosing-task-priorities-of-the-application" target="_blank" rel="noopener noreferrer" class="">task-priority guidance</a>.</p>
+<p><code>CONFIG_FREERTOS_HZ=1000</code> gives a 1 ms tick. A compile-time assertion checks
+that Loctek&#x27;s 4 ms handset reply window spans at least one tick.</p>
+<p>These settings improve scheduling but do not guarantee an end-to-end deadline.
+The 1 kHz tick adds scheduling overhead. Wi-Fi/system interrupts, UART/protocol
+timing, and flash erase/write operations can still delay desk handling. Validate
+latency and missed-frame counts on hardware with a logic analyzer under HTTP,
+MQTT and Wi-Fi load, and test flash updates separately. Flash-cache restrictions
+also apply to a dual-core design. Pinning alone does not provide full isolation.</p>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id="desk-profiles">Desk profiles<a href="#desk-profiles" class="hash-link" aria-label="Direct link to Desk profiles" title="Direct link to Desk profiles" translate="no">​</a></h2>
+<p>Firmware is organized around desk profiles. Each profile defines the following behavior.</p>
+<ul>
+<li class="">Interface family and operating mode</li>
+<li class="">UART baud rate and framing</li>
+<li class="">Packet boundaries and checksums</li>
+<li class="">Commands, responses, polling, and timeouts</li>
+<li class="">Wake method and timing</li>
+<li class="">Jiecang control-line functions</li>
+<li class="">Movement and stop behavior</li>
+<li class="">Recovery after framing errors, reset, or communication loss</li>
+</ul>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id="gpio-and-module-wiring">GPIO and module wiring<a href="#gpio-and-module-wiring" class="hash-link" aria-label="Direct link to GPIO and module wiring" title="Direct link to GPIO and module wiring" translate="no">​</a></h2>
+<p>The firmware needs two simultaneous receive paths and one transmit path.</p>
+<table><thead><tr><th>Signal</th><th style="text-align:right">ESP32-C6 GPIO</th><th style="text-align:right">WROOM module pad</th><th>Purpose</th></tr></thead><tbody><tr><td><code>E_TX</code></td><td style="text-align:right">19</td><td style="text-align:right">17</td><td>UART output to the desk controller</td></tr><tr><td><code>E_RX</code></td><td style="text-align:right">18</td><td style="text-align:right">16</td><td>UART input from the desk controller</td></tr><tr><td><code>E_RX_HANDSET</code></td><td style="text-align:right">5</td><td style="text-align:right">5</td><td>Separate UART input from the original handset</td></tr><tr><td><code>EN_TX</code></td><td style="text-align:right">15</td><td style="text-align:right">23</td><td>Common enable for the UART translator</td></tr><tr><td><code>E_WAKE</code></td><td style="text-align:right">10</td><td style="text-align:right">11</td><td>Loctek wake output</td></tr><tr><td><code>E_HS0</code></td><td style="text-align:right">23</td><td style="text-align:right">21</td><td>Jiecang open-drain control 0</td></tr><tr><td><code>E_HS1</code></td><td style="text-align:right">22</td><td style="text-align:right">20</td><td>Jiecang open-drain control 1</td></tr><tr><td><code>E_HS2</code></td><td style="text-align:right">21</td><td style="text-align:right">19</td><td>Jiecang open-drain control 2</td></tr><tr><td><code>E_HS3</code></td><td style="text-align:right">20</td><td style="text-align:right">18</td><td>Jiecang open-drain control 3</td></tr><tr><td><code>LED</code></td><td style="text-align:right">7</td><td style="text-align:right">7</td><td>Status LED</td></tr><tr><td><code>SDA</code></td><td style="text-align:right">0</td><td style="text-align:right">8</td><td>I²C data</td></tr><tr><td><code>SCL</code></td><td style="text-align:right">1</td><td style="text-align:right">9</td><td>I²C clock</td></tr><tr><td>USB D−</td><td style="text-align:right">12</td><td style="text-align:right">13</td><td>USB data through R18 = 22 Ω</td></tr><tr><td>USB D+</td><td style="text-align:right">13</td><td style="text-align:right">14</td><td>USB data through R17 = 22 Ω</td></tr><tr><td>BOOT / <code>IO9</code></td><td style="text-align:right">9</td><td style="text-align:right">15</td><td>R11 = 10 kΩ to 3.3 V. Button to GND</td></tr><tr><td><code>IO8</code></td><td style="text-align:right">8</td><td style="text-align:right">10</td><td>R19 = 10 kΩ to 3.3 V for download mode</td></tr><tr><td><code>TXD</code> / TXD0</td><td style="text-align:right">16</td><td style="text-align:right">25</td><td>Programming UART output</td></tr><tr><td><code>RXD</code> / RXD0</td><td style="text-align:right">17</td><td style="text-align:right">24</td><td>Programming UART input</td></tr></tbody></table>
+<p>GPIO numbers and physical module pad numbers are different. Firmware GPIO
+assignments are defined in <a href="https://github.com/derDeno/PandaDesk/blob/main/include/pandadesk/pins.hpp" target="_blank" rel="noopener noreferrer" class="">pins.hpp</a>.
+The WROOM-1 does not expose GPIO14, so <code>E_WAKE</code> now uses GPIO10.</p>
+<p>Connect 3.3 V to pad 2, EN to pad 3, and GND to pads 1, 28, and exposed
+pad 29. Leave NC pad 22 unconnected. Libraries may split the exposed ground
+pad into pads 29–37. Verify their symbol-to-footprint mapping and ground all
+subpads. Retain EN&#x27;s R12 = 10 kΩ pull-up to 3.3 V, C10 = 1 µF to GND, and
+RESET button to GND. GPIO8&#x27;s R19 is a separate pull-up. At reset, download
+mode requires GPIO8 HIGH and GPIO9 LOW. Normal flash boot requires GPIO9
+HIGH and accepts either GPIO8 level. See the
+<a href="https://documentation.espressif.com/esp32-c6-wroom-1_wroom-1u_datasheet_en.html" target="_blank" rel="noopener noreferrer" class="">Espressif WROOM datasheet</a>.</p>
+<p><code>EN_TX</code> enables the translator&#x27;s transmit output and both receive outputs together. It must remain enabled while waiting for handset UART activity. Pulling it low also prevents the ESP32 from receiving the handset and controller UART signals.</p>
+<p>Manual handset actions should take priority over automations. All traffic to the controller should pass through one transmit queue so that only one complete packet is sent at a time. Firmware must not replay stale movement commands after reset, buffer overflow, or loss of synchronization.</p>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id="loctek-wake-handling">Loctek wake handling<a href="#loctek-wake-handling" class="hash-link" aria-label="Direct link to Loctek wake handling" title="Direct link to Loctek wake handling" translate="no">​</a></h2>
+<p>Loctek OUT pin 4 is driven by the dedicated wake circuit. Handset IN pin 4 is intentionally not connected or monitored in V1. The intended wake sequence has five steps.</p>
+<ol>
+<li class="">Keep handset UART reception active while the controller is asleep.</li>
+<li class="">Detect valid handset UART activity or a local PandaDesk command.</li>
+<li class="">Buffer the first packet and assert the wake output.</li>
+<li class="">Wait for the model-specific ready condition or delay.</li>
+<li class="">Send the buffered packet and release or hold wake as required by the profile.</li>
+</ol>
+<p>The firmware now keeps handset UART reception active, buffers handset button responses, drives the wake output for the documented startup interval, and sends button responses in reply to controller polls. A handset that only toggles IN pin 4 and waits before sending UART data cannot be detected by V1. Wake timing, passthrough, and sleep behavior still need PandaDesk hardware validation per controller/handset pair.</p>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id="safe-startup">Safe startup<a href="#safe-startup" class="hash-link" aria-label="Direct link to Safe startup" title="Direct link to Safe startup" translate="no">​</a></h2>
+<p>The firmware should follow this sequence at startup.</p>
+<ol>
+<li class="">Keep the UART translator disabled.</li>
+<li class="">Keep Loctek wake inactive.</li>
+<li class="">Release all Jiecang open-drain outputs.</li>
+<li class="">Load and validate the selected desk profile.</li>
+<li class="">Initialize both UART receivers and the transmit queue.</li>
+<li class="">Set desk TX to the normal UART idle level.</li>
+<li class="">Enable the translator and perform profile-specific wake or initialization.</li>
+</ol>
+<p>Debug and boot messages must never be routed to the desk UART output. Runtime diagnostics should preferably use native USB.</p>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id="contributing">Contributing<a href="#contributing" class="hash-link" aria-label="Direct link to Contributing" title="Direct link to Contributing" translate="no">​</a></h2>
+<p>We welcome contributions in the following areas.</p>
+<ul>
+<li class="">Verified protocol captures and documentation</li>
+<li class="">New desk profiles</li>
+<li class="">Tests for UART forwarding, wake behavior, and command arbitration</li>
+<li class="">Confirmed controller/handset compatibility reports</li>
+<li class="">Hardware review and prototype measurements</li>
+</ul>
+<p>Please avoid publishing unverified pinouts as working configurations. Include measurements and exact hardware identifiers whenever possible.</p></div><footer class="theme-doc-footer docusaurus-mt-lg"><div class="row margin-top--sm theme-doc-footer-edit-meta-row"><div class="col noPrint_WFHX"></div><div class="col lastUpdated_JAkA"><span class="theme-last-updated">Last updated<!-- --> on <b><time datetime="2027-01-02T02:16:10.000Z" itemprop="dateModified">Jan 2, 2027</time></b></span></div></div></footer></article><nav class="docusaurus-mt-lg pagination-nav" aria-label="Docs pages"><a class="pagination-nav__link pagination-nav__link--prev" href="/PandaDesk/http-api/"><div class="pagination-nav__sublabel">Previous</div><div class="pagination-nav__label">HTTP API</div></a></nav></div></div><div class="col col--3"><div class="tableOfContents_bqdL thin-scrollbar theme-doc-toc-desktop"><ul class="table-of-contents table-of-contents__left-border"><li><a href="#build-from-source" class="table-of-contents__link toc-highlight">Build from source</a></li><li><a href="#firmware-and-web-assets" class="table-of-contents__link toc-highlight">Firmware and web assets</a></li><li><a href="#jiecang-rj12-saved-presets" class="table-of-contents__link toc-highlight">Jiecang RJ12 saved presets</a></li><li><a href="#jiecang-rj12-child-lock" class="table-of-contents__link toc-highlight">Jiecang RJ12 child lock</a></li><li><a href="#scheduling-and-desk-latency" class="table-of-contents__link toc-highlight">Scheduling and desk latency</a></li><li><a href="#desk-profiles" class="table-of-contents__link toc-highlight">Desk profiles</a></li><li><a href="#gpio-and-module-wiring" class="table-of-contents__link toc-highlight">GPIO and module wiring</a></li><li><a href="#loctek-wake-handling" class="table-of-contents__link toc-highlight">Loctek wake handling</a></li><li><a href="#safe-startup" class="table-of-contents__link toc-highlight">Safe startup</a></li><li><a href="#contributing" class="table-of-contents__link toc-highlight">Contributing</a></li></ul></div></div></div></div></main></div></div></div><footer class="theme-layout-footer footer"><div class="container container-fluid"><div class="footer__bottom text--center"><div class="footer__copyright">Copyright © 2027 derDeno · <a href="https://github.com/derDeno/PandaDesk/blob/HEAD/LICENSE.md">Project license</a></div></div></div></footer></div>
+</body>
+</html>
