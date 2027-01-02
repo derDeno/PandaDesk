@@ -52,9 +52,9 @@ pio run -e pandadesk-c6
 Both firmware files are written to `.pio/build/pandadesk-c6/`. To build and
 install directly over USB, run `pio run -e pandadesk-c6 -t upload`.
 
-PandaDesk pins `derdeno/pandacore` to 0.14.0 from the ESP Component Registry
-in `src/idf_component.yml`. Build once before running the host tests so the
-managed components are installed.
+PandaDesk pins [PandaCore 0.15.0](https://components.espressif.com/components/derdeno/pandacore/versions/0.15.0)
+from the ESP Component Registry in `src/idf_component.yml`. Build once before
+running the host tests so the managed components are installed.
 
 PandaCore owns setup, Wi-Fi recovery, logs, diagnostics, HTTP, OTA, MQTT and
 Home Assistant discovery. PandaDesk supplies the desk protocols, board pins,

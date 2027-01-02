@@ -1,6 +1,6 @@
 dependencies:
   derdeno/pandacore:
-    component_hash: 3ace02b3e08b3409d5b19f330e64c0a8faa23373d0256566bd35ee8920cd9cbb
+    component_hash: cc9336a0e0e6e5af6bf8e40c27ef3992562b96774a0483a4ea363c80fc9dc1cc
     dependencies:
     - name: idf
       require: private
@@ -10,9 +10,10 @@ dependencies:
       type: service
     targets:
     - esp32
+    - esp32c3
     - esp32s3
     - esp32c6
-    version: 0.14.0
+    version: 0.15.0
   espressif/cjson:
     component_hash: e788323270d90738662d66fffa910bfe1fba019bba087f01557e70c40485b469
     dependencies:
@@ -52,6 +53,6 @@ direct_dependencies:
 - espressif/cjson
 - espressif/mdns
 - espressif/mqtt
-manifest_hash: 05f3ba66cc5a798541a505ac42528e15a0ddb97e58b3b3e4b52238b92cac339f
+manifest_hash: 2d445621b28c64dc050c3f571f643e6c3350f00978c7626d96718cedc2dcea8a
 target: esp32c6
 version: 3.0.0
